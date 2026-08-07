@@ -1,0 +1,96 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# HoneyPipe — local Suricata rules (honeypot / threat-intel focus)
+#
+# SID range: 10000000–10999999 reserved for local rules (1xxxxxxx).
+# Reload Suricata after editing. To get the much larger ET/Open ruleset,
+# uncomment `suricata.rules` in suricata.yaml AFTER running suricata-update
+# (see README.md → "Suricata Rules").
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+# ─── DNS visibility (NOISY — every DNS query fires this) ─────────────────────
+# Useful for sandbox / honeypot traffic visibility. Comment out in production
+# if you only want signal-level alerts.
+alert dns any any -> any any (msg:"DNS QUERY DETECTED"; sid:10000002; rev:1;)
+
+
+# ─── Honeypot: scans against commonly probed services ────────────────────────
+alert tcp any any -> $HOME_NET 22    (msg:"HONEYPOT SSH probe"; flow:to_server; sid:10001001; rev:1;)
+alert tcp any any -> $HOME_NET 23    (msg:"HONEYPOT Telnet probe (IoT botnet target)"; flow:to_server; sid:10001002; rev:1;)
+alert tcp any any -> $HOME_NET 2323  (msg:"HONEYPOT Telnet alt-port (Mirai variant)"; flow:to_server; sid:10001003; rev:1;)
+alert tcp any any -> $HOME_NET 5555  (msg:"HONEYPOT ADB probe (Android Debug Bridge)"; flow:to_server; sid:10001004; rev:1;)
+alert tcp any any -> $HOME_NET 6379  (msg:"HONEYPOT Redis probe"; flow:to_server; sid:10001005; rev:1;)
+alert tcp any any -> $HOME_NET 9200  (msg:"HONEYPOT Elasticsearch probe"; flow:to_server; sid:10001006; rev:1;)
+alert tcp any any -> $HOME_NET 11211 (msg:"HONEYPOT Memcached probe"; flow:to_server; sid:10001007; rev:1;)
+alert tcp any any -> $HOME_NET 27017 (msg:"HONEYPOT MongoDB probe"; flow:to_server; sid:10001008; rev:1;)
+alert tcp any any -> $HOME_NET 445   (msg:"HONEYPOT SMB probe (EternalBlue / SMB ransom families)"; flow:to_server; sid:10001009; rev:1;)
+alert tcp any any -> $HOME_NET 3389  (msg:"HONEYPOT RDP probe"; flow:to_server; sid:10001010; rev:1;)
+alert tcp any any -> $HOME_NET 1433  (msg:"HONEYPOT MSSQL probe"; flow:to_server; sid:10001011; rev:1;)
+alert tcp any any -> $HOME_NET 5900  (msg:"HONEYPOT VNC probe"; flow:to_server; sid:10001012; rev:1;)
+
+
+# ─── Common reverse-shell / C2 destination ports ─────────────────────────────
+alert tcp any any -> any 4444  (msg:"C2 Common Metasploit reverse-shell port"; sid:10002001; rev:1;)
+alert tcp any any -> any 1337  (msg:"C2 Stereotypical 'leet' backdoor port"; sid:10002002; rev:1;)
+alert tcp any any -> any 31337 (msg:"C2 Stereotypical 'eleet' backdoor port"; sid:10002003; rev:1;)
+alert tcp any any -> any 6667  (msg:"C2 IRC outbound (legacy botnet C2)"; flow:established,to_server; sid:10002004; rev:1;)
+alert tcp any any -> any 6697  (msg:"C2 IRC over TLS outbound"; flow:established,to_server; sid:10002005; rev:1;)
+
+
+# ─── Recon / scanning tools (User-Agent fingerprints) ────────────────────────
+alert http any any -> any any (msg:"TOOL Sqlmap probe";    flow:established,to_server; http.user_agent; content:"sqlmap";   nocase; sid:10003001; rev:1;)
+alert http any any -> any any (msg:"TOOL Nikto scanner";   flow:established,to_server; http.user_agent; content:"Nikto";    nocase; sid:10003002; rev:1;)
+alert http any any -> any any (msg:"TOOL Nmap NSE script"; flow:established,to_server; http.user_agent; content:"Nmap";     nocase; sid:10003003; rev:1;)
+alert http any any -> any any (msg:"TOOL Gobuster scanner";flow:established,to_server; http.user_agent; content:"gobuster"; nocase; sid:10003004; rev:1;)
+alert http any any -> any any (msg:"TOOL Masscan scanner"; flow:established,to_server; http.user_agent; content:"masscan";  nocase; sid:10003005; rev:1;)
+alert http any any -> any any (msg:"TOOL Hydra brute-force";flow:established,to_server; http.user_agent; content:"Hydra";    nocase; sid:10003006; rev:1;)
+alert http any any -> any any (msg:"TOOL ZGrab scanner";   flow:established,to_server; http.user_agent; content:"zgrab";    nocase; sid:10003007; rev:1;)
+alert http any any -> any any (msg:"TOOL Wfuzz scanner";   flow:established,to_server; http.user_agent; content:"wfuzz";    nocase; sid:10003008; rev:1;)
+alert http any any -> any any (msg:"TOOL Empty/curl probe";flow:established,to_server; http.user_agent; content:"curl/";    depth:5;  sid:10003009; rev:1;)
+alert http any any -> any any (msg:"TOOL python-urllib";   flow:established,to_server; http.user_agent; content:"python-urllib"; nocase; sid:10003010; rev:1;)
+alert http any any -> any any (msg:"TOOL python-requests"; flow:established,to_server; http.user_agent; content:"python-requests"; nocase; sid:10003011; rev:1;)
+alert http any any -> any any (msg:"TOOL Go-http-client";  flow:established,to_server; http.user_agent; content:"Go-http-client"; nocase; sid:10003012; rev:1;)
+
+
+# ─── Malware family User-Agents ──────────────────────────────────────────────
+alert http any any -> any any (msg:"MALWARE Mozi botnet user-agent"; flow:established,to_server; http.user_agent; content:"Mozi"; nocase; sid:10003101; rev:1;)
+alert http any any -> any any (msg:"MALWARE Mirai-family user-agent"; flow:established,to_server; http.user_agent; pcre:"/Mirai|MIRAI|Hakai|hilix|gafgyt/i"; sid:10003102; rev:1;)
+
+
+# ─── Web exploit / recon URI patterns ────────────────────────────────────────
+alert http any any -> any any (msg:"WEB Path-traversal attempt (../)";       flow:established,to_server; http.uri; content:"../";          sid:10004001; rev:1;)
+alert http any any -> any any (msg:"WEB URL-encoded path-traversal (..%2f)"; flow:established,to_server; http.uri; content:"..%2f"; nocase; sid:10004002; rev:1;)
+alert http any any -> any any (msg:"WEB phpMyAdmin recon";                   flow:established,to_server; http.uri; content:"/phpmyadmin"; nocase; sid:10004003; rev:1;)
+alert http any any -> any any (msg:"WEB WordPress wp-admin probe";           flow:established,to_server; http.uri; content:"/wp-admin";   nocase; sid:10004004; rev:1;)
+alert http any any -> any any (msg:"WEB WordPress xmlrpc probe";             flow:established,to_server; http.uri; content:"/xmlrpc.php"; nocase; sid:10004005; rev:1;)
+alert http any any -> any any (msg:"WEB .env file exposure attempt";         flow:established,to_server; http.uri; content:"/.env";        sid:10004006; rev:1;)
+alert http any any -> any any (msg:"WEB .git directory exposure attempt";    flow:established,to_server; http.uri; content:"/.git/";       sid:10004007; rev:1;)
+alert http any any -> any any (msg:"WEB Webshell upload attempt";            flow:established,to_server; http.uri; pcre:"/(shell|cmd|c99|r57|webshell|backdoor)\.(php|jsp|asp|aspx)/i"; sid:10004008; rev:1;)
+alert http any any -> any any (msg:"WEB Log4Shell JNDI probe";               flow:established,to_server; content:"${jndi:"; nocase; sid:10004009; rev:1;)
+alert http any any -> any any (msg:"WEB AWS metadata SSRF attempt";          flow:established,to_server; http.uri; content:"169.254.169.254"; sid:10004010; rev:1;)
+alert http any any -> any any (msg:"WEB Spring4Shell payload pattern";       flow:established,to_server; content:"class.module.classLoader"; nocase; sid:10004011; rev:1;)
+
+
+# ─── Shell-dropper command sequences (Mozi-style) ────────────────────────────
+alert http any any -> any any (msg:"DROPPER wget+chmod+exec sequence"; flow:established; pcre:"/wget\s+http.*?chmod\s*\+x/i"; sid:10005001; rev:1;)
+alert http any any -> any any (msg:"DROPPER curl+chmod+exec sequence"; flow:established; pcre:"/curl\s+-?[OoLl]?\s*http.*?chmod\s*\+x/i"; sid:10005002; rev:1;)
+alert tcp  any any -> any any (msg:"DROPPER busybox + wget combo";     flow:established; content:"busybox"; nocase; content:"wget"; nocase; distance:0; within:80; sid:10005003; rev:1;)
+alert tcp  any any -> any any (msg:"DROPPER Mozi.{sh,m,a,x} filename"; flow:established; pcre:"/\bMozi\.(sh|m|a|x)\b/"; sid:10005004; rev:1;)
+alert tcp  any any -> any any (msg:"DROPPER Mirai-style binary names"; flow:established; pcre:"/\b(arm[567]?|mips(el)?|i[3-6]86|x86_64|ppc|sparc|sh4)\.bin\b/i"; sid:10005005; rev:1;)
+
+
+# ─── DNS-side C2 indicators ──────────────────────────────────────────────────
+alert dns any any -> any any (msg:"C2 DGA-style DNS query (long random subdomain)"; dns.query; pcre:"/^[a-z0-9]{20,}\./"; sid:10006001; rev:1;)
+alert dns any any -> any any (msg:"C2 Free TLD lookup (.tk/.ml/.ga/.cf/.gq)";       dns.query; pcre:"/\.(tk|ml|ga|cf|gq)$/i";  sid:10006002; rev:1;)
+alert dns any any -> any any (msg:"C2 .top TLD lookup (frequently abused)";         dns.query; content:".top"; nocase; endswith;     sid:10006003; rev:1;)
+alert dns any any -> any any (msg:"C2 No-IP / DDNS lookup (no-ip.org)";             dns.query; content:"no-ip.org"; nocase; endswith; sid:10006004; rev:1;)
+alert dns any any -> any any (msg:"C2 DuckDNS lookup (frequently abused)";          dns.query; content:".duckdns.org"; nocase; endswith; sid:10006005; rev:1;)
+alert dns any any -> any any (msg:"C2 DynDNS lookup (frequently abused)";           dns.query; content:".dyndns."; nocase; sid:10006006; rev:1;)
+alert dns any any -> any any (msg:"RECON public-IP lookup (icanhazip / ip-api / ifconfig.me)"; dns.query; pcre:"/(icanhazip\.com|ip-api\.com|ifconfig\.me|ipinfo\.io|api\.ipify\.org)$/i"; sid:10006007; rev:1;)
+
+
+# ─── Cleartext / plaintext-credential exposure (info-only) ───────────────────
+alert tcp any any -> any 21 (msg:"INFO FTP USER cleartext credentials"; flow:established,to_server; content:"USER "; depth:5;  sid:10007001; rev:1;)
+alert tcp any any -> any 21 (msg:"INFO FTP PASS cleartext credentials"; flow:established,to_server; content:"PASS "; depth:5;  sid:10007002; rev:1;)
+alert tcp any any -> any 23 (msg:"INFO Telnet plaintext interactive login"; flow:established,to_server; sid:10007003; rev:1;)
+alert tcp any any -> any 80 (msg:"INFO Cleartext password= form-data"; flow:established,to_server; http.request_body; content:"password="; nocase; sid:10007004; rev:1;)

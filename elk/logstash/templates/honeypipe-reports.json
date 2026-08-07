@@ -1,0 +1,31 @@
+{
+  "index_patterns": ["honeypipe-reports-*"],
+  "priority": 100,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0
+    },
+    "mappings": {
+      "dynamic": "true",
+      "properties": {
+        "@timestamp":           { "type": "date" },
+        "honeypipe_job":        { "type": "keyword" },
+        "honeypipe_day":        { "type": "keyword" },
+        "summary": {
+          "properties": {
+            "total_ips":         { "type": "long" },
+            "high_risk_ips":     { "type": "long" },
+            "suspicious_ips":    { "type": "long" },
+            "total_domains":     { "type": "long" },
+            "suspicious_domains":{ "type": "long" },
+            "malicious_domains": { "type": "long" },
+            "suricata_alerts":   { "type": "long" },
+            "suricata_events":   { "type": "long" },
+            "urls_extracted":    { "type": "long" }
+          }
+        }
+      }
+    }
+  }
+}

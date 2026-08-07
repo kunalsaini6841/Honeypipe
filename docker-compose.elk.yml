@@ -1,0 +1,122 @@
+# HoneyPipe ELK plumbing — self-contained docker-compose for the
+# searchable long-term store that backs the dashboard's Forensic mode.
+#
+#   docker compose -f docker-compose.elk.yml up -d
+#
+# Services:
+#   elasticsearch   → http://localhost:9200   (no auth, dev mode)
+#   kibana          → http://localhost:5601   (optional UI for index ops)
+#   logstash        → tails ./output/, writes daily honeypipe-* indices
+#
+# Resource budget: ~2 GB RAM total. Heap caps below are conservative;
+# raise -Xmx on Elasticsearch and Logstash for larger PCAP volume.
+#
+# Data persistence: only Elasticsearch's volume is named. Logstash's
+# sincedb (file-offset checkpoints) lives in /usr/share/logstash/data
+# inside the container; we bind-mount it so a `docker compose down`
+# doesn't reship every old line.
+
+# Schema 3.3 — the floor that supports `depends_on.condition` and runs
+# on `docker-compose` v1.25+ as well as modern `docker compose` v2.
+version: '3.3'
+
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+    container_name: honeypipe-es
+    # Auto-resume the container on Docker daemon start + after most
+    # non-clean exits, EXCEPT when the operator explicitly ran
+    # `docker stop`. That's the behaviour you want for a long-lived
+    # search backend: survives reboots / VM resumes / OOM kills, but
+    # an intentional stop stays stopped.
+    restart: unless-stopped
+    # Network alias so Logstash's output config (which targets
+    # honeypipe-es to match the bare docker-run path in start-elk.sh)
+    # can find ES under that hostname even via docker-compose.
+    networks:
+      default:
+        aliases: [honeypipe-es]
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false        # dev only — gate behind reverse proxy in prod
+      - xpack.security.http.ssl.enabled=false
+      # Heap raised 1g→4g: a 1g heap tripped the parent circuit breaker
+      # (~972 MB) under honeypot batch volume → HTTP 429
+      # "circuit_breaking_exception" rejected bulk writes AND reads. 4g
+      # fits comfortably on this 30 GB host. Bump higher only if you push
+      # much larger PCAP volumes through ES.
+      - "ES_JAVA_OPTS=-Xms4g -Xmx4g"
+      - ingest.geoip.downloader.enabled=false  # Logstash does GeoIP itself
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    ports:
+      - "127.0.0.1:9200:9200"               # bind to loopback only
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=2s || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.13.4
+    container_name: honeypipe-kibana
+    restart: unless-stopped
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - XPACK_SECURITY_ENABLED=false
+    ports:
+      - "127.0.0.1:5601:5601"
+    # Plain depends_on (array form) — works on both legacy
+    # docker-compose v1.x and modern docker compose v2. Kibana retries
+    # on its own if ES isn't ready yet.
+    depends_on:
+      - elasticsearch
+
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.13.4
+    container_name: honeypipe-logstash
+    restart: unless-stopped
+    # NB: only LS_JAVA_OPTS goes through env. Anything that maps to a
+    # logstash.yml key must live in the mounted logstash.yml, because
+    # Logstash 8.x rewrites that file when env vars override it — and
+    # the :ro mount blocks the write ("read-only file system" crash).
+    environment:
+      - "LS_JAVA_OPTS=-Xms512m -Xmx512m"
+    volumes:
+      # Pipeline + daemon config
+      - ./elk/logstash/config/logstash.yml:/usr/share/logstash/config/logstash.yml:ro
+      - ./elk/logstash/config/pipelines.yml:/usr/share/logstash/config/pipelines.yml:ro
+      - ./elk/logstash/pipeline:/usr/share/logstash/pipeline:ro
+      - ./elk/logstash/templates:/usr/share/logstash/templates:ro
+      # Read-only access to HoneyPipe output. RO mount = Logstash can
+      # never corrupt the source data.
+      - ./output:/data/honeypipe/output:ro
+      # Persistent sincedb so restarts don't re-ship everything.
+      - logstash_data:/usr/share/logstash/data
+    # Plain array form for v1.x compatibility. Logstash's ES output has
+    # built-in retry with exponential backoff, so the lack of a
+    # healthcheck-gated wait is fine — Logstash will sit retrying for a
+    # few seconds until ES finishes its startup.
+    depends_on:
+      - elasticsearch
+
+  # One-shot job: loads index templates into ES so daily indices
+  # are born with the right field mappings (ip / keyword / date /
+  # short). Without this ES auto-maps src_ip as "text" — kills CIDR
+  # queries. Re-runnable; PUTs are idempotent.
+  templates:
+    image: curlimages/curl:8.7.1
+    container_name: honeypipe-templates
+    volumes:
+      - ./elk/logstash/templates:/templates:ro
+      - ./elk/load-templates.sh:/load-templates.sh:ro
+    entrypoint: ["sh", "/load-templates.sh"]
+    depends_on:
+      - elasticsearch
+    restart: "no"
+
+volumes:
+  es_data:
+  logstash_data:

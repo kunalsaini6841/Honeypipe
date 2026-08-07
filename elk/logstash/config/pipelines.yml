@@ -1,0 +1,23 @@
+# Single pipeline loading every .conf in /usr/share/logstash/pipeline/.
+#
+# The earlier design used three separate pipelines (queue isolation),
+# but path.config doesn't support comma-separated paths — it treats
+# the whole string as one literal filename and prints "No config
+# files found" forever. Glob (*.conf) loads them all into one
+# pipeline; the inputs self-tag (suricata / zeek / honeypipe_report)
+# and every filter block is gated by `if "<tag>" in [tags]`, so
+# events still stay logically isolated inside one shared pipeline.
+#
+# For a single-host PoC this is fine. If you later need true queue
+# isolation (so a bursty source can't back up the others), restructure
+# each pipeline's confs into its own subdirectory:
+#   pipeline/
+#     suricata/{10-input,99-output}.conf
+#     zeek/{20-input,99-output}.conf
+#     reports/{30-input,99-output}.conf
+# and point one pipelines.yml entry per subdir.
+
+- pipeline.id: main
+  path.config: "/usr/share/logstash/pipeline/*.conf"
+  pipeline.workers: 2
+  queue.type: persisted

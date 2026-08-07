@@ -1,0 +1,80 @@
+{
+  "index_patterns": ["honeypipe-ops-ips-*"],
+  "priority": 200,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "5s",
+      "index.lifecycle.name": "honeypipe-ops-30d"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "@timestamp":          { "type": "date" },
+        "job_id":              { "type": "keyword" },
+        "pcap":                { "type": "keyword" },
+        "day":                 { "type": "keyword" },
+        "ip":                  { "type": "ip" },
+        "risk_score":          { "type": "short" },
+        "behaviour_class":     { "type": "keyword" },
+        "direction":           { "type": "keyword" },
+        "country":             { "type": "keyword" },
+        "country_code":        { "type": "keyword" },
+        "city":                { "type": "keyword" },
+        "asn":                 { "type": "keyword" },
+        "org":                 { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "connection_count":    { "type": "long" },
+        "bytes_sent":          { "type": "long" },
+        "bytes_recv":          { "type": "long" },
+        "alert_count":         { "type": "long" },
+        "protocols":           { "type": "keyword" },
+        "services":            { "type": "keyword" },
+        "ports_targeted":      { "type": "integer" },
+        "first_seen":          { "type": "date" },
+        "last_seen":           { "type": "date" },
+        "suricata_signatures": { "type": "text" },
+        "raw_behaviour_signals": { "type": "keyword" },
+
+        "cloud_provider":      { "type": "keyword" },
+        "cloud_cidr":          { "type": "keyword" },
+        "cloud_category":      { "type": "keyword" },
+
+        "persistence": {
+          "properties": {
+            "pcap_count":      { "type": "integer" },
+            "days_active":     { "type": "integer" },
+            "first_seen":      { "type": "date" },
+            "last_seen":       { "type": "date" },
+            "max_risk_score":  { "type": "short" },
+            "is_repeat":       { "type": "boolean" }
+          }
+        },
+
+        "scanner_subnet_24":   { "type": "boolean" },
+        "scanner_subnet_16":   { "type": "boolean" },
+        "scanner_subnet_8":    { "type": "boolean" },
+
+        "beacon":              { "type": "boolean" },
+        "beacon_dst":          { "type": "ip" },
+        "beacon_dst_port":     { "type": "integer" },
+        "beacon_interval_s":   { "type": "float" },
+        "beacon_jitter_pct":   { "type": "float" },
+        "beacon_packets":      { "type": "integer" },
+        "beacon_confidence":   { "type": "float" },
+        "beacon_fft_peak":     { "type": "float" },
+
+        "ssh_hassh":            { "type": "keyword" },
+        "ssh_client":           { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "ssh_hassh_known_bad":  { "type": "boolean" },
+        "ssh_hassh_widespread": { "type": "boolean" },
+        "ssh_hassh_pcap_count": { "type": "integer" },
+        "ssh_hassh_asn_count":  { "type": "integer" }
+      }
+    }
+  },
+  "_meta": {
+    "description": "HoneyPipe operational IPs index. One doc per IP per PCAP, enriched with cloud-provider tags, persistence (TDP Phase-1), and scanner-subnet flags so the dashboard can filter without re-computing.",
+    "owner": "honeypipe-ops"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "index_patterns": ["honeypipe-ops-alerts-*"],
+  "priority": 200,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "5s",
+      "index.lifecycle.name": "honeypipe-ops-30d"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "@timestamp":   { "type": "date" },
+        "job_id":       { "type": "keyword" },
+        "pcap":         { "type": "keyword" },
+        "day":          { "type": "keyword" },
+        "ts":           { "type": "date" },
+        "src":          { "type": "ip" },
+        "dst":          { "type": "ip" },
+        "src_port":     { "type": "integer" },
+        "dst_port":     { "type": "integer" },
+        "proto":        { "type": "keyword" },
+        "app_proto":    { "type": "keyword" },
+        "signature":    { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "signature_id": { "type": "long" },
+        "category":     { "type": "keyword" },
+        "severity":     { "type": "byte" },
+        "action":       { "type": "keyword" },
+        "rev":          { "type": "integer" },
+        "gid":          { "type": "integer" }
+      }
+    }
+  },
+  "_meta": {
+    "description": "HoneyPipe operational Suricata alerts. One doc per alert. Severity 1=critical, 2=high, 3=medium per Suricata default scheme.",
+    "owner": "honeypipe-ops"
+  }
+}

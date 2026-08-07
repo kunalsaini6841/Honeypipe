@@ -1,0 +1,36 @@
+{
+  "index_patterns": ["honeypipe-suricata-*"],
+  "priority": 100,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "10s"
+    },
+    "mappings": {
+      "dynamic": "true",
+      "properties": {
+        "@timestamp":       { "type": "date" },
+        "event_type":       { "type": "keyword" },
+        "src_ip":           { "type": "ip" },
+        "dest_ip":          { "type": "ip" },
+        "src_port":         { "type": "integer" },
+        "dest_port":        { "type": "integer" },
+        "proto":            { "type": "keyword" },
+        "app_proto":        { "type": "keyword" },
+        "flow_id":          { "type": "long" },
+        "alert": {
+          "properties": {
+            "signature":    { "type": "keyword", "fields": { "text": { "type": "text" } } },
+            "signature_id": { "type": "long" },
+            "category":     { "type": "keyword" },
+            "severity":     { "type": "byte" },
+            "action":       { "type": "keyword" }
+          }
+        },
+        "honeypipe_job":    { "type": "keyword" },
+        "honeypipe_day":    { "type": "keyword" }
+      }
+    }
+  }
+}

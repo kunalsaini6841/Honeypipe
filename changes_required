@@ -1,0 +1,540 @@
+                      ┌─────────────────────────────┐
+                      │   📁 PCAP_data/             │
+                      │   📁 PCAP_uploads/          │
+                      └──────────────┬──────────────┘
+                                     │
+                                     ▼
+                      ┌─────────────────────────────┐
+                      │   Watchdog observer         │
+                      │   (inotify file events)     │
+                      └──────────────┬──────────────┘
+                                     │ new .pcap detected
+                                     ▼
+                      ┌─────────────────────────────┐
+                      │   main.py                   │
+                      │   multiprocessing.Pool      │
+                      │   (spawn · 14 workers)      │
+                      └──────────────┬──────────────┘
+                                     │ one worker per PCAP
+                                     ▼
+                      ┌─────────────────────────────┐
+                      │   PCAPHandler._analyze()    │
+                      │   md5 dedup check           │
+                      └──────────────┬──────────────┘
+                                     │
+                                     ▼
+            ╔════════════════════════════════════════════════╗
+            ║              STEP 1  (parallel)                ║
+            ║  ┌──────────────┬──────────────┬─────────────┐ ║
+            ║  │  Suricata    │   Zeek       │ Scapy raw   │ ║
+            ║  │  alerts.json │   conn/dns/  │ scan        │ ║
+            ║  │              │   http/ssl/  │             │ ║
+            ║  │              │   smtp/files │             │ ║
+            ║  │              │   md5/sha1/  │             │ ║
+            ║  │              │   sha256     │             │ ║
+            ║  └──────┬───────┴──────┬───────┴──────┬──────┘ ║
+            ╚═════════╪══════════════╪══════════════╪════════╝
+                      │              │              │
+                      └──────────────┼──────────────┘
+                                     │ alerts + zeek_logs + raw_ips
+                                     ▼
+            ╔════════════════════════════════════════════════╗
+            ║              STEP 2  (parallel)                ║
+            ║  ┌──────────────────────┬─────────────────────┐║
+            ║  │ IntelExtractor       │ IPProfiler          │║
+            ║  │ • dedupe IPs         │ • 10 behaviour cls  │║
+            ║  │ • domains            │ • risk score 0–100  │║
+            ║  │ • URLs               │ • MaxMind GeoIP     │║
+            ║  │   (raw + zeek_http)  │ • cloud_ip_filter   │║
+            ║  │ • base64 blobs       │   tag + subnet flag │║
+            ║  └──────────┬───────────┴───────┬─────────────┘║
+            ╚═════════════╪═══════════════════╪══════════════╝
+                          │                   │
+                          ▼                   ▼
+            ┌─────────────────────────────────────────────┐
+            │            STEP 3                           │
+            │  Domain ML  (XGBoost · 16 features)         │
+            │  ┌──────────────────────────────────────┐   │
+            │  │ TLD, length, digit_ratio, entropy,   │   │
+            │  │ consecutive_consonants, has_ip_      │   │
+            │  │ pattern, has_suspicious_word,        │   │
+            │  │ is_top1m, … 16 total                 │   │
+            │  └──────────────────┬───────────────────┘   │
+            │                     ▼                       │
+            │  → TRUSTED / SUSPICIOUS / MALICIOUS         │
+            │    + confidence + risk_score + flags        │
+            └────────────────────┬────────────────────────┘
+                                 │
+                                 ▼
+            ┌─────────────────────────────────────────────┐
+            │            STEP 4                           │
+            │  ReportWriter                               │
+            │  • compose final report dict                │
+            │  • run noise filters + persistence enrich   │
+            └────────────────────┬────────────────────────┘
+                                 │ fan-out to 3 layers
+              ┌──────────────────┼──────────────────┐
+              ▼                  ▼                  ▼
+   ┌──────────────────┐ ┌─────────────────┐ ┌─────────────────┐
+   │  DISK            │ │  SQLITE         │ │  ELASTICSEARCH  │
+   │  output/live/    │ │  index.sqlite   │ │  honeypipe-ops-*│
+   │  <DATE>/pcaps/   │ │  jobs           │ │  jobs           │
+   │  <job>/          │ │  ip_rows        │ │  ips            │
+   │   report.json    │ │  domain_rows    │ │  urls           │
+   │   summary.json   │ │  ip_history     │ │  domains        │
+   │   report.csv     │ │  (TDP persist.) │ │  alerts         │
+   │   report.txt     │ │                 │ │  zeek-{conn,    │
+   │   zeek/          │ │  WAL · 60 s     │ │   dns,http,ssl, │
+   │   suricata/      │ │  busy_timeout   │ │   smtp,files}   │
+   │   intel/         │ │                 │ │  30-day ILM     │
+   └────────┬─────────┘ └────────┬────────┘ └────────┬────────┘
+            │                    │                   │
+            │       READ PATH    │                   │
+            │  ◄─────────────────┴───────────────────┘
+            │  Flask: /api/day/<DATE>/{aggregate,ips,zeek}
+            │         /api/forensic/search
+            │         /api/jobs/<id>
+            ▼
+   ┌─────────────────────────────────────────────────────────┐
+   │                  DASHBOARD UI                           │
+   │                                                         │
+   │  Operational tab           │   Forensic tab             │
+   │  ──────────────            │   ─────────────            │
+   │  date picker → /aggregate  │   range + query →              │
+   │  tabs lazy-load:           │     /forensic/search       │
+   │    IPs ← /ips              │   timeline aggregation     │
+   │    Zeek ← /zeek            │                            │
+   │    Domains/Alerts/URLs     │   ES first, disk fallback  │
+   │    from /aggregate         │                            │
+   │  ES first, disk fallback   │                            │
+   │  Hide Noise · Hide India   │                            │
+   └─────────────────────────────────────────────────────────┘
+   
+   
+   
+   
+   
+   
+   
+   Here's a prioritized roadmap of detection-fidelity improvements, ordered by impact-per-effort. Each item names the file/module to touch and the gap it closes.
+
+Tier 1 — High impact, low effort (weeks)
+1.1 VirusTotal / MISP hash enrichment
+Gap: We extract md5/sha1/sha256 in Zeek files.log but never look them up. A known malware hash sitting in your day's data goes unnoticed.
+
+Where: new analyzer/file_intel.py, called from report_writer.py after the Zeek section is written.
+
+Action: For each unique file hash, query VT API (4 free lookups/min — queue across the day) or a local MISP instance. Tag matches with malware_family, vt_detections, first_submission. Add a "🦠 IOC" badge to the Zeek files table.
+
+1.2 Rare-JA3 / known-bad JA3 flag
+Gap: Per memory you already capture ja3_hashes per IP. They're displayed but not scored. Cobalt Strike, Sliver, and most off-the-shelf RATs have well-known JA3 hashes.
+
+Where: analyzer/ip_profiler.py — add ja3_risk signal alongside the existing 10 behaviour classes.
+
+Action: Bundle a static data/ja3_blocklist.json (start with abuse.ch SSL Blacklist's JA3 list — free, ~1000 entries). On match → bump risk by +40, add flag MALICIOUS_JA3. Also count JA3 occurrences across the index_db; flag IPs using JA3s seen by ≤5 distinct PCAPs as RARE_JA3 (likely custom tooling).
+
+1.3 YARA on extracted files
+Gap: Zeek dumps extracted files but we never run static analysis on them. We're literally storing malware binaries and only fingerprinting them.
+
+Where: new analyzer/yara_scanner.py, called after Zeek file extraction completes.
+
+Action: Use yara-python against a curated rule set (yaraify, Neo23x0/signature-base, InQuest/awesome-yara). Promote results into report.json under file_analysis[]. ~200ms per file, parallelizable.
+
+1.4 AbuseIPDB / GreyNoise reputation
+Gap: External reputation is the cheapest single signal. We already cluster + score internally but never ask "is anyone else seeing this IP?"
+
+Where: new analyzer/ip_reputation.py, called per unique IP at Stage 2 (after dedup).
+
+Action: Per-IP cache (24h TTL) keyed on IP. AbuseIPDB free tier = 1000 lookups/day, GreyNoise free = 50/day. Persist as ip_reputation block on each IP profile. The dashboard already has a sub-section for this — just needs the data.
+
+1.5 ET Open rule refresh + Suricata DPI tuning
+Gap: Suricata rules go stale fast — new C2 families weekly. If your suricata/rules/ is more than 2 weeks old you're missing recent IOCs.
+
+Where: suricata/rules/ + a new scripts/update_rules.sh (cronned daily).
+
+Action: suricata-update pulls ET Open + Talos community + abuse.ch. Verify app-layer.protocols.{tls,smb,ssh,smtp}.enabled=yes and enable_http_uri_log=yes in suricata.yaml so HTTP DPI sees full URIs, not just the host.
+
+Tier 2 — Genuinely new detections (a sprint)
+2.1 Beaconing detection (C2 callback heartbeats)
+Gap: The biggest miss. A C2 beacon is one connection every 60s with low jitter — completely invisible to per-connection signature analysis. We have the raw timing in Zeek conn.log. We're throwing the signal away.
+
+Where: new analyzer/beacon_detector.py, called at Stage 2 alongside IPProfiler.
+
+Action: For each (src,dst,dst_port) triple with ≥10 conns, compute inter-arrival intervals. Run periodicity scoring:
+
+Coefficient of variation < 0.20 → beacon-like
+FFT peak power > some threshold → fixed-cadence
+Compute jitter; flag BEACON_CANDIDATE with confidence
+Tag the IP with beacon_interval_s, beacon_jitter_pct, beacon_packets. This single detector typically catches Cobalt Strike / Empire / Mythic operators that signature matching misses.
+
+2.2 DNS tunneling / DNS exfil detection
+Gap: dns.log is rich. We classify domains but ignore the per-query payload patterns. Tunneling shows as: high-entropy subdomains, long query labels (>50 chars), high query rate to one zone.
+
+Where: new analyzer/dns_anomaly.py.
+
+Action: Per zone, compute:
+
+mean query length, max query length
+query-rate-per-minute (P95)
+subdomain Shannon entropy distribution
+record-type ratio (lots of TXT/NULL → tunneling indicator)
+Flag DNS_TUNNELING when entropy > 4.0 AND avg label length > 30 AND queries-per-minute > 10. Adds a clean SUSPICIOUS class the ML model can't see lexically.
+
+2.3 HASSH (SSH client fingerprinting)
+Gap: SSH brute-forcers (which are everywhere in honeypot data) use the same SSH client across attacks. HASSH is JA3 for SSH. Catches mass-scanners and tool-specific attackers.
+
+Where: Add the Zeek ssh-hassh package to zeek_scripts/, then analyzer/zeek_runner.py to capture ssh.log HASSH column.
+
+Action: Maintain a list of known-bad HASSHes (abuse.ch, malware-traffic-analysis) — flag matches. Statistical: a HASSH appearing across >20 PCAPs from >20 ASNs = automated tool worth tracking.
+
+2.4 Replay / payload-hash detection
+Gap: Same exploit payload hits the honeypot from multiple sources — that's a campaign, not 50 isolated incidents.
+
+Where: analyzer/intel_extractor.py — add SHA-256 hash of raw payload bytes per flow.
+
+Action: Maintain payload_hash table in index_db.sqlite. When a payload hash recurs across ≥3 source IPs in 7 days → flag CAMPAIGN_REPLAY. Dashboard: "🎯 Active campaigns" panel showing payload-hash → list of sources.
+
+2.5 MITRE ATT&CK technique mapping
+Gap: Today we say "Botnet C2 / RAT" — useful but not actionable for SOC reporting.
+
+Where: analyzer/mitre_mapper.py. Lookup table from your existing behaviour-class + Suricata SID → ATT&CK technique IDs (T1059, T1071.001, etc.).
+
+Action: Tag every alert + IP with applicable techniques. UI: heatmap by technique. Makes reports speak the same language as defenders' threat models.
+
+Tier 3 — Bigger lifts, biggest fidelity gains (one cycle each)
+3.1 Cross-PCAP campaign clustering
+Gap: Same actor uses 10 different IPs over a week, attacks 50 different victims. Today we see 10 isolated rows.
+
+Where: Nightly batch script scripts/cluster_campaigns.py writing to index_db.campaigns.
+
+Action: Cluster IPs by feature similarity (JA3 hash + behaviour class + ports targeted + dest country). Use HDBSCAN on the (JA3 ⊕ ports_targeted ⊕ ASN) vector. Each cluster becomes a "campaign" — UI surfaces them and shows the IPs/dates/victims behind each.
+
+3.2 Active learning loop
+Gap: The XGBoost domain classifier is trained once. Analyst expertise never feeds back.
+
+Where: new /api/ml/feedback endpoint + nightly retraining script.
+
+Action: Add 👍 / 👎 buttons next to each domain classification in the UI. Stored as (domain, label, analyst) rows. Nightly job retrains the model with the new labels weighted 5×. Confidence metric tracks how the model converges.
+
+3.3 PE/ELF static analysis of extracted files
+Gap: YARA (Tier 1.3) catches signatures. Static structure analysis catches packers / obfuscation / suspicious imports that YARA might miss.
+
+Where: analyzer/file_static.py using pefile, pyelftools, lief.
+
+Action: Per extracted PE/ELF: section entropy, suspicious imports (VirtualAlloc, LoadLibrary, ...), packer detection (entropy > 7.2 across sections), strings extraction with IOC regex (URLs, IPs, mutex names). All persisted on the file record.
+
+3.4 Real-time risk calibration with analyst-labelled set
+Gap: Risk scores are hand-coded weights in ip_profiler.py. They drift relative to reality.
+
+Where: new analyzer/risk_calibrator.py.
+
+Action: Maintain a "ground-truth" CSV of IP → confirmed malicious / benign. Use isotonic regression to map raw aggregate signals to a calibrated 0–100 probability. Saves analysts from re-arguing about whether "75 means bad enough to block."
+
+3.5 Time-series anomaly per IP / subnet
+Gap: Same IP doing 100 conns yesterday vs 100,000 today is a campaign onset. Per-PCAP analysis misses it.
+
+Where: analyzer/timeseries_anomaly.py reading from ip_history.
+
+Action: STL decomposition or simple rolling z-score on daily connection counts per IP / /24 / ASN. Flag IPs with volume_zscore > 4. Adds a clean "🔥 surge" indicator on the dashboard.
+
+Tier 4 — Operational polish
+Item	Where	Why
+Slack/email webhook on Critical-class IPs	new analyzer/alerting.py	Currently you have to look at the dashboard. Add push for risk ≥ 90.
+Auto-IOC export to STIX 2.1	new /api/export/stix endpoint	Lets you share findings with peers; integrates with downstream SIEMs.
+Per-PCAP attack story PDF	report_writer.py + Jinja2 + WeasyPrint	One-page narrative summarising what attacker did, with IOCs. Useful for tickets.
+Honeypot service inventory	new analyzer/service_fingerprinter.py	Which ports/services are most-probed? Drives capacity decisions.
+DNS-over-HTTPS detection	analyzer/dns_anomaly.py	Flag known DoH resolver IPs (Cloudflare 1.1.1.1, Google 8.8.8.8) being abused for C2.
+What you've already gone past
+Worth flagging so you don't redo it:
+
+Lexical domain classification (✅ XGBoost 16 features)
+IP behavioural classification (✅ IPProfiler 10 classes)
+Cross-day persistence (✅ ip_history)
+Coordinated scanner subnets (✅ /24/16/8 flags)
+Cloud / scanner / bot infrastructure tagging (✅ cloud_ip_filter)
+Storage redundancy + ES↔disk fallback (✅)
+My personal top-3 recommendation
+If you can only do three of these in the next month:
+
+2.1 Beaconing detection — single biggest blind spot in any honeypot pipeline.
+1.1 + 1.2 + 1.4 combined — VirusTotal hashes, JA3 blocklist, AbuseIPDB. All cheap, all dramatic uplift, all answer the same question: "is the rest of the world seeing this too?"
+2.5 MITRE mapping — costs nothing in detection effort but transforms how reports land with non-analyst stakeholders.
+Want me to wire any one of these up?
+
+
+
+
+
+                      ┌─────────────────────────────┐
+                      │   📁 PCAP_data/             │
+                      │   📁 PCAP_uploads/          │
+                      └──────────────┬──────────────┘
+                                     │
+                                     ▼
+                      ┌─────────────────────────────┐
+                      │   Watchdog observer         │
+                      │   (inotify file events)     │
+                      └──────────────┬──────────────┘
+                                     │ new .pcap detected
+                                     ▼
+                      ┌─────────────────────────────┐
+                      │   main.py                   │
+                      │   multiprocessing.Pool      │
+                      │   (spawn · 14 workers)      │
+                      └──────────────┬──────────────┘
+                                     │ one worker per PCAP
+                                     ▼
+                      ┌─────────────────────────────┐
+                      │   PCAPHandler._analyze()    │
+                      │   md5 dedup check           │
+                      └──────────────┬──────────────┘
+                                     │
+                                     ▼
+            ╔════════════════════════════════════════════════╗
+            ║              STEP 1  (parallel)                ║
+            ║  ┌──────────────┬──────────────┬─────────────┐ ║
+            ║  │  Suricata    │   Zeek       │ Scapy raw   │ ║
+            ║  │  alerts.json │   conn/dns/  │ scan        │ ║
+            ║  │              │   http/ssl/  │             │ ║
+            ║  │  using 105k  │   smtp/files │             │ ║
+            ║  │  fresh ET +  │   ssh.log  ◄─── NEW (added │ ║
+            ║  │  abuse.ch    │   md5/sha1/  │  to ZEEK_   │ ║
+            ║  │  rules from  │   sha256     │  LOGS today)│ ║
+            ║  │  update_     │   + hassh /  │             │ ║
+            ║  │  rules.sh    │   hassh_     │             │ ║
+            ║  │              │   server   ◄─── NEW        │ ║
+            ║  │              │   (hassh.    │             │ ║
+            ║  │              │   zeek)      │             │ ║
+            ║  │              │   SMTP eve-  │             │ ║
+            ║  │              │   log:       │             │ ║
+            ║  │              │   extended ◄─── NEW (DPI   │ ║
+            ║  │              │              │  tuning)    │ ║
+            ║  └──────┬───────┴──────┬───────┴──────┬──────┘ ║
+            ╚═════════╪══════════════╪══════════════╪════════╝
+                      │              │              │
+                      └──────────────┼──────────────┘
+                                     │ alerts + zeek_logs + raw_ips
+                                     ▼
+            ╔════════════════════════════════════════════════╗
+            ║              STEP 2  (parallel)                ║
+            ║  ┌──────────────────────┬─────────────────────┐║
+            ║  │ IntelExtractor       │ IPProfiler          │║
+            ║  │ • dedupe IPs         │ • 10 behaviour cls  │║
+            ║  │ • domains            │ • risk score 0–100  │║
+            ║  │ • URLs               │ • MaxMind GeoIP     │║
+            ║  │   (raw + zeek_http)  │ • cloud_ip_filter   │║
+            ║  │ • base64 blobs       │   tag + subnet flag │║
+            ║  │                      │ ┌─────────────────┐ │║
+            ║  │                      │ │ + BeaconDetector│ │║
+            ║  │                      │ │   (CV + FFT on  │ │║
+            ║  │                      │ │   conn.log)   ◄─── NEW
+            ║  │                      │ │   → beacon_*    │ │║
+            ║  │                      │ │     fields      │ │║
+            ║  │                      │ └─────────────────┘ │║
+            ║  │                      │ ┌─────────────────┐ │║
+            ║  │                      │ │ + HASSH analyzer│ │║
+            ║  │                      │ │   reads ssh.log │ │║
+            ║  │                      │ │   hassh col   ◄─── NEW
+            ║  │                      │ │   → ssh_hassh,  │ │║
+            ║  │                      │ │     pcap/asn    │ │║
+            ║  │                      │ │     counts via  │ │║
+            ║  │                      │ │     hassh_stats │ │║
+            ║  │                      │ │     .sqlite     │ │║
+            ║  │                      │ └─────────────────┘ │║
+            ║  └──────────┬───────────┴───────┬─────────────┘║
+            ╚═════════════╪═══════════════════╪══════════════╝
+                          │                   │
+                          ▼                   ▼
+            ┌─────────────────────────────────────────────┐
+            │            STEP 3                           │
+            │  Domain ML  (XGBoost · 16 features)         │
+            │  ┌──────────────────────────────────────┐   │
+            │  │ TLD, length, digit_ratio, entropy,   │   │
+            │  │ consecutive_consonants, has_ip_      │   │
+            │  │ pattern, has_suspicious_word,        │   │
+            │  │ is_top1m, … 16 total                 │   │
+            │  └──────────────────┬───────────────────┘   │
+            │                     ▼                       │
+            │  → TRUSTED / SUSPICIOUS / MALICIOUS         │
+            │    + confidence + risk_score + flags        │
+            └────────────────────┬────────────────────────┘
+                                 │
+                                 ▼
+            ┌─────────────────────────────────────────────┐
+            │            STEP 3b   ◄──── NEW              │
+            │  DNS Anomaly Detector                       │
+            │  ┌──────────────────────────────────────┐   │
+            │  │ per-zone scoring on dns.log:         │   │
+            │  │  • max-label Shannon entropy         │   │
+            │  │  • mean / max subdomain label len    │   │
+            │  │  • queries/min                       │   │
+            │  │  • TXT/NULL/CNAME ratio              │   │
+            │  └──────────────────┬───────────────────┘   │
+            │                     ▼                       │
+            │  if tunneling: upgrade domain_intel         │
+            │  in-place — label=MALICIOUS,                │
+            │  flags+=[DNS_TUNNELING], dns_anomaly{stats} │
+            └────────────────────┬────────────────────────┘
+                                 │
+                                 ▼
+            ┌─────────────────────────────────────────────┐
+            │            STEP 4                           │
+            │  ReportWriter                               │
+            │  • compose final report dict                │
+            │  • run noise filters + persistence enrich   │
+            │  ┌──────────────────────────────────────┐   │
+            │  │ + FileIntel (VT/MISP hash lookup)    │   │
+            │  │   for each Zeek files.log row,       │   │
+            │  │   query md5/sha1/sha256 against      │   │
+            │  │   file_intel.sqlite cache (forever); │ ◄──── NEW
+            │  │   if miss + budget left, hit VT v3   │   │
+            │  │   (4/min · 500/day on free tier);    │   │
+            │  │   stamp vt_detections,               │   │
+            │  │   malware_family, first_submission   │   │
+            │  └──────────────────────────────────────┘   │
+            └────────────────────┬────────────────────────┘
+                                 │ fan-out to 3 layers
+              ┌──────────────────┼──────────────────┐
+              ▼                  ▼                  ▼
+   ┌──────────────────┐ ┌─────────────────┐ ┌─────────────────────┐
+   │  DISK            │ │  SQLITE         │ │  ELASTICSEARCH      │
+   │  output/live/    │ │  index.sqlite   │ │  honeypipe-ops-*    │
+   │  <DATE>/pcaps/   │ │  jobs           │ │  jobs               │
+   │  <job>/          │ │  ip_rows        │ │  ips                │
+   │   report.json    │ │  domain_rows    │ │   + beacon_*    NEW │
+   │   summary.json   │ │  ip_history     │ │   + ssh_hassh*  NEW │
+   │   report.csv     │ │  (TDP persist.) │ │  urls               │
+   │   report.txt     │ │                 │ │  domains            │
+   │   zeek/          │ │  + auxiliary    │ │   + dns_anomaly NEW │
+   │    + ssh.log NEW │ │  caches:        │ │  alerts             │
+   │   suricata/      │ │   file_intel.   │ │  zeek-{conn,dns,    │
+   │   intel/         │ │   sqlite    NEW │ │   http,ssl,smtp,    │
+   │                  │ │   hassh_stats.  │ │   files}            │
+   │                  │ │   sqlite    NEW │ │   files has vt_det, │
+   │                  │ │   ml_feedback.  │ │   malware_family,   │
+   │                  │ │   sqlite    NEW │ │   intel_source  NEW │
+   │                  │ │                 │ │  stable _id on      │
+   │                  │ │  WAL · 60 s     │ │   files (re-publish │
+   │                  │ │  busy_timeout   │ │   upserts) ◄── NEW  │
+   │                  │ │                 │ │  30-day ILM         │
+   └────────┬─────────┘ └────────┬────────┘ └────────┬────────────┘
+            │                    │                   │
+            │       READ PATH    │                   │
+            │  ◄─────────────────┴───────────────────┘
+            │  Flask: /api/day/<DATE>/{aggregate,ips,zeek}
+            │         /api/ops/{jobs,threat_ips,urls,domains,zeek}
+            │         /api/forensic/search
+            │         /api/jobs/<id>
+            │         /api/ml/{feedback,stats}                ◄──── NEW
+            │
+            │  es_ops._range_filter now resolves the date
+            │  picker through the JOBS index via parent_case
+            │  (processing day), then filters per-section
+            │  indices by terms:{job_id:[…]} — so "today"
+            │  in the UI means "PCAPs processed today",
+            │  not "packets captured today".            ◄──── NEW (today)
+            ▼
+   ┌─────────────────────────────────────────────────────────────────┐
+   │                  DASHBOARD UI                                   │
+   │                                                                 │
+   │  Operational tab           │   Forensic tab                     │
+   │  ──────────────            │   ─────────────                    │
+   │  date picker → /aggregate  │   range + query →                  │
+   │  tabs lazy-load:           │     /forensic/search               │
+   │    IPs ← /ips              │   timeline aggregation             │
+   │    Zeek ← /zeek            │                                    │
+   │    Domains/Alerts/URLs     │   ES first, disk fallback          │
+   │    from /aggregate         │                                    │
+   │  ES first, disk fallback   │                                    │
+   │                                                                 │
+   │  Filters (Threat IPs page):                                     │
+   │   • Hide Noise (cloud + scanner subnets + zero-signal + Benign/ │
+   │                 Unknown)  ◄── Benign filter promoted today      │
+   │   • Hide India                                                  │
+   │   • Risk band: Medium / High / Critical / All                   │
+   │   • 🆕 New only (vs last N days)                                │
+   │                                                                 │
+   │  Row badges (rendered by _rowIP / _rowThreatIP / _rowDomain):   │
+   │                                                                 │
+   │    🦠  red    file hash matched VT/MISP malware     ◄── NEW     │
+   │    📛  amber  filename matches known-bad pattern    ◄── NEW     │
+   │    📡  amber/red  beacon (C2 heartbeat) OR DNS      ◄── NEW     │
+   │                   tunneling on the Domains tab                  │
+   │    🔑  grey/amber/red  SSH client fingerprint —     ◄── NEW     │
+   │                  HASSH / HASSH-WIDE / HASSH-BAD                 │
+   │    🔁  amber  TDP Phase-1 repeat offender                       │
+   │    👍 / 👎  ml-feedback buttons on each Domains    ◄── NEW      │
+   │             row; ✓ / ⤴ chip after submit                        │
+   │                                                                 │
+   │  Reports & Downloads:                                           │
+   │    Triage ZIP (4 deduped CSVs + README)                         │
+   │      file_hashes.csv deduped by sha256 ◄── NEW (yesterday)      │
+   │      files filtered to named-file rows ◄── NEW (yesterday)      │
+   │                                                                 │
+   │  Removed since the previous diagram:                            │
+   │    Base64 payloads card (overview strip)                        │
+   │    Daily report card · Filtered exports · Per-job downloads     │
+   │    (Reports page is now a single Triage-ZIP downloader)         │
+   └─────────────────────────────────────────────────────────────────┘
+
+            ┌────────────────────────────────────────────────────────┐
+            │  Out-of-band feedback loop  ◄──── NEW                  │
+            │                                                        │
+            │  analyst clicks 👍/👎  ──►  POST /api/ml/feedback       │
+            │                                  │                     │
+            │                                  ▼                     │
+            │                       output/ml_feedback.sqlite        │
+            │                                  │                     │
+            │                                  │  nightly (03:30)    │
+            │                                  ▼                     │
+            │              scripts/retrain_domain_model.py --swap    │
+            │                - fine-tunes XGBoost (feedback wt 5×)   │
+            │                - swaps prod model only if accuracy     │
+            │                  on the feedback set improved          │
+            │                - old model kept as <name>.prev         │
+            │                                                        │
+            │              GET /api/ml/stats                         │
+            │                - total · confirmed · corrected         │
+            │                - model_accuracy (convergence number)   │
+            └────────────────────────────────────────────────────────┘
+
+            ┌────────────────────────────────────────────────────────┐
+            │  Other scheduled jobs  ◄──── NEW                       │
+            │                                                        │
+            │  17 4 * * *   scripts/update_rules.sh --quiet          │
+            │                pulls ET Open + abuse.ch + OISF via     │
+            │                suricata-update; suricata -T            │
+            │                validates; atomic swap with rollback    │
+            │                file kept as suricata.rules.bak         │
+            │                                                        │
+            │  on-demand   scripts/file_intel_backfill.py            │
+            │                walks every report.json, fills in       │
+            │                missing VT lookups under daily budget   │
+            │                                                        │
+            │  on-demand   scripts/es_backfill.py                    │
+            │                re-publishes every report.json to ES    │
+            │                (used after schema/template changes)    │
+            └────────────────────────────────────────────────────────┘
+
+   
+   
+   
+   
+   
+Behaviour breakdown
+Benign / Unknown
+1,18,741
+Botnet C2 / RAT
+3,219
+Port Scanner
+504
+Web Scanner / Crawler
+232
+Brute Forcer
+223
+IoT Botnet (Mirai/Mozi)
+8
+Malware / Exploit Delivery
+1
+
+   

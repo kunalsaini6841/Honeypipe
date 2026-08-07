@@ -1,0 +1,48 @@
+{
+  "index_patterns": ["honeypipe-ops-domains-*"],
+  "priority": 200,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "5s",
+      "index.lifecycle.name": "honeypipe-ops-30d"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "@timestamp":   { "type": "date" },
+        "job_id":       { "type": "keyword" },
+        "pcap":         { "type": "keyword" },
+        "day":          { "type": "keyword" },
+        "domain":       { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "label":        { "type": "keyword" },
+        "risk_score":   { "type": "short" },
+        "confidence":   { "type": "float" },
+        "flags":        { "type": "keyword" },
+        "registered_domain": { "type": "keyword" },
+        "tld":          { "type": "keyword" },
+
+        "dns_anomaly":  {
+          "type": "object",
+          "dynamic": "true",
+          "properties": {
+            "flag":               { "type": "keyword" },
+            "confidence":         { "type": "float" },
+            "max_label_entropy":  { "type": "float" },
+            "mean_label_entropy": { "type": "float" },
+            "mean_label_len":     { "type": "float" },
+            "max_label_len":      { "type": "integer" },
+            "queries":            { "type": "integer" },
+            "queries_per_minute": { "type": "float" },
+            "txt_null_ratio":     { "type": "float" }
+          }
+        }
+      }
+    }
+  },
+  "_meta": {
+    "description": "HoneyPipe operational domains index. One doc per classified domain per job, with ML label (TRUSTED/SUSPICIOUS/MALICIOUS), risk score, and flag tags.",
+    "owner": "honeypipe-ops"
+  }
+}

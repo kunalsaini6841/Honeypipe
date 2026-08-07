@@ -1,0 +1,261 @@
+# HoneyPipe v2 Configuration
+# ──────────────────────────────────────────────────────────────────
+# Defaults come from config.py — override only what you need.
+
+watch_dir:  ./PCAP_data
+output_dir: ./output
+log_dir:    ./honeypipe_output/logs
+process_existing_on_start: true
+
+# IP of the honeypot sensor itself (marks direction INBOUND/OUTBOUND).
+# honeypot_ip: 192.168.1.100
+
+
+# ─── Suricata (native Windows) ────────────────────────────────────
+#
+# Requirements on Windows:
+#   1. Install Npcap from https://npcap.com/ (WinPcap-compat mode ON).
+#   2. Install Suricata from https://openinfosecfoundation.org/download/windows/
+#      Default install path is C:\Program Files\Suricata\.
+#   3. Either add that folder to PATH (so `suricata` resolves) or leave
+#      the absolute path below.
+#
+suricata:
+  enabled: true
+  # Windows/localhost: absolute path — the installer does NOT add Suricata
+  # to PATH, so a bare `suricata` fails to resolve.
+  # On the Linux sensor use:  binary: suricata
+  binary: C:\Program Files\Suricata\suricata.exe
+  suricata_conf: ./suricata.yaml
+  rules_dir: ./suricata/rules
+  timeout: 300
+
+
+# ─── Zeek (via WSL2 on Windows) ───────────────────────────────────
+#
+# Zeek has no native Windows build. On Windows:
+#   1. Run   `wsl --install -d Ubuntu-22.04`   from elevated PowerShell
+#      (one reboot required).
+#   2. Inside Ubuntu, install Zeek from the OpenSUSE OBS apt repo:
+#        echo 'deb http://download.opensuse.org/repositories/security:/zeek/xUbuntu_22.04/ /' \
+#          | sudo tee /etc/apt/sources.list.d/security:zeek.list
+#        curl -fsSL https://download.opensuse.org/repositories/security:zeek/xUbuntu_22.04/Release.key \
+#          | gpg --dearmor | sudo tee /etc/apt/trusted.gpg.d/security_zeek.gpg > /dev/null
+#        sudo apt update && sudo apt install -y zeek-lts
+#        echo 'export PATH=/opt/zeek/bin:$PATH' >> ~/.bashrc
+#   3. Verify with:  wsl -d Ubuntu-22.04 -- zeek --version
+#
+# On Linux/macOS set use_wsl: false and make sure `zeek` is on PATH.
+#
+zeek:
+  # Windows/localhost: DISABLED. Zeek has no native Windows build and this
+  # host has WSL with no installed distro (`wsl -l -v` → no distributions),
+  # so there is nothing to spawn. The pipeline runs fine without it —
+  # reports simply carry zeek={} and the dashboard's Zeek panels stay empty.
+  #
+  # To enable Zeek on Windows:
+  #   1. wsl --install -d Ubuntu-22.04     (elevated PowerShell, one reboot)
+  #   2. install zeek-lts inside the distro (see comments below)
+  #   3. set: enabled: true / use_wsl: true / wsl_distro: Ubuntu-22.04
+  #           binary: zeek
+  # On the Linux sensor use:  enabled: true, binary: /opt/zeek/bin/zeek
+  enabled: false
+  # Absolute path: the systemd service runs with a minimal PATH that does
+  # NOT include /opt/zeek/bin, so a bare 'zeek' isn't found and the Zeek
+  # stage gets skipped (zeek={} in reports). An absolute path always resolves.
+  binary: /opt/zeek/bin/zeek
+  use_wsl: false
+  #wsl_distro: Ubuntu-22.04
+  scripts: []
+  timeout: 300
+  workers: 3
+
+
+# ─── Intel Extractor ──────────────────────────────────────────────
+intel:
+  extract_ips: true
+  extract_domains: true
+  extract_urls: true
+  extract_url_encoded: true
+  extract_base64: true
+  min_base64_len: 40          # clamped to [20, 200]
+  private_ip_filter: true
+
+
+# ─── IP Behaviour Profiler ────────────────────────────────────────
+ip_profiler:
+  # Absolute path to MaxMind GeoLite2-City.mmdb
+  # Download (free, requires a MaxMind account) from:
+  #   https://dev.maxmind.com/geoip/geolite2-free-geolocation-data
+  #
+  # When this file is present the IP profiler fills `country`,
+  # `country_code`, and `city` on every IP profile. The dashboard
+  # then auto-populates the Country column for IP Profiles, Threat
+  # IPs and the IP modal — no "🌍 Lookup countries" click needed.
+  #
+  # Leave blank to auto-detect — the profiler will look in this
+  # priority order:
+  #   1. <project_root>/GeoLite2-City.mmdb     ← simplest, drop it here
+  #   2. ~/GeoLite2-City.mmdb                  (your home directory)
+  #   3. /usr/share/GeoIP/GeoLite2-City.mmdb   (system-wide on Linux)
+  #
+  # Pip dep: `pip install geoip2` (already pinned in requirements.txt).
+  geoip_db: ''
+
+
+# ─── Cloud / Hosting-Provider Whitelist ───────────────────────────
+# The dashboard's "☁ Hide Cloud IPs" toggle on the Threat IPs page
+# drops IPs that belong to cloud / hosting providers. Three layers
+# feed it (in priority order):
+#
+#   1. public-cloud-provider-ip-ranges/data/providers/all.csv
+#      AWS / Azure / GCP / Cloudflare / DigitalOcean / Fastly /
+#      Linode / Oracle / Vultr — ~63K CIDR ranges, IPv4 only.
+#      Bundled with the repo.
+#
+#   2. Curated public-service IPs (DNS resolvers, NTP servers, …)
+#      Hard-coded in analyzer/cloud_ip_filter.py — covers Google DNS
+#      / Cloudflare 1.1.1.1 / Quad9 / OpenDNS / Yandex / AdGuard /
+#      Comodo / Level3 / NIST / Google NTP. Edit the file to extend.
+#
+#   3. ASN-keyword fallback via GeoLite2-ASN.mmdb  (RECOMMENDED)
+#      Catches hosting providers NOT in the CSV at all — Hetzner /
+#      OVH / Alibaba / Tencent / IBM / Contabo / Hostwinds /
+#      Leaseweb / Scaleway / Akamai / NTT / Rackspace. Without this
+#      DB most honeypot traffic (which usually comes from these)
+#      stays visible.
+#
+#      To enable: download GeoLite2-ASN.mmdb (free, requires a
+#      MaxMind account) and drop it at the project root, in $HOME,
+#      or at /usr/share/GeoIP/GeoLite2-ASN.mmdb.
+#      https://dev.maxmind.com/geoip/geolite2-free-geolocation-data
+
+
+# ─── Domain ML Classifier ─────────────────────────────────────────
+ml:
+  # XGBoost classifier with 16 lexical features (replaces the older
+  # RandomForest at models/domain_rf.pkl). Class indices 0/1/2 mean
+  # TRUSTED / SUSPICIOUS / MALICIOUS in that order.
+  model_path: models/dns_xgboost_advanced_model_weighted.pkl
+  # Optional newline-delimited list (one domain per line) used by the
+  # `is_top1m` feature. Lines starting with # are ignored. If the file
+  # is missing the feature falls back to 0 and the model still works.
+  # Sources: Tranco list, Cisco Umbrella top-1m, etc.
+  top1m_list: ""
+
+
+# ─── File-hash threat-intel enrichment ────────────────────────────
+# Looks up Zeek file hashes (md5/sha1/sha256) against VirusTotal and/or
+# a local MISP. Matches are tagged onto each Zeek files.log row in the
+# report so the dashboard shows a "🦠 IOC" badge with family + AV-hit
+# count. All lookups go through a persistent SQLite cache — every
+# unique hash is queried at most once across the pipeline's lifetime.
+# Without an API key configured this whole subsystem is a no-op.
+file_intel:
+  enabled: true
+  cache_path: output/file_intel.sqlite
+  # Max NEW (uncached) lookups per PCAP. Cached hits don't count.
+  # The free VT tier is 4 req/min; 5 is a single burst then the
+  # rate limiter throttles. Set higher only on a paid VT key.
+  max_per_pcap: 5
+  virustotal:
+    enabled: true       # set to false to skip VT entirely
+    # ⚠ DO NOT PUT KEYS IN THIS FILE — it is tracked in git.
+    #
+    # Keys are read from the environment (config.py::_apply_env_secrets),
+    # seeded from an untracked .env at the project root. Copy .env.example
+    # to .env and fill it in:
+    #
+    #   HONEYPIPE_VT_API_KEY=<single key, file-hash intel path>
+    #   HONEYPIPE_VT_API_KEYS=<key1,key2,key3 — comma separated>
+    #
+    # IP-reputation scoring (Threat IPs page) uses ALL keys in PARALLEL —
+    # each is an independent lane with its own 4/min + 500/day quota, so
+    # N keys ≈ N× faster benign-IP scoring. HONEYPIPE_VT_API_KEY is merged
+    # into the list automatically; duplicates are de-duped.
+    #
+    # With no key set, the whole VT subsystem is a clean no-op and the
+    # pipeline runs normally without reputation enrichment.
+    api_key: ""
+    api_keys: []
+    rate_per_minute: 4  # public tier is 4 req/min, 500/day — PER KEY
+  misp:
+    enabled: false
+    url: ""             # e.g. https://misp.internal
+    # Same rule — set HONEYPIPE_MISP_API_KEY in .env, never here.
+    api_key: ""
+
+
+# ─── Report ───────────────────────────────────────────────────────
+report:
+  formats:
+    - json
+    - txt
+    - csv
+
+
+# ─── Pipeline timeouts (seconds) ──────────────────────────────────
+pipeline:
+  feature_timeout: 5
+  # Per-PCAP wall-clock cap. Honeypot PCAPs are typically small and
+  # finish in <60s; 3 min covers any reasonable size while preventing
+  # stuck PCAPs from blocking a worker slot for the legacy 15-min cap.
+  # Raise this only if you have multi-GB captures.
+  pcap_timeout:    180
+
+
+# ─── Elasticsearch (Forensic mode backend) ────────────────────────
+# Drives the dashboard's "🔎 Forensic" toggle. Leave `host` empty to
+# disable — api.py will return mock data so the UI still works.
+#
+# Start the stack:
+#   docker compose -f docker-compose.elk.yml up -d
+# Then verify with:
+#   curl http://localhost:9200/_cat/indices/honeypipe-*?v
+#
+# Auth (xpack security) is OFF in the bundled docker-compose; if you
+# enable it later set api_key OR username/password below. HTTPS works
+# too — just put https:// in the host and (optionally) ca_certs.
+elasticsearch:
+  # Windows/localhost: DISABLED (empty string). No Docker on this host, so
+  # no ES server is listening on :9200 — pointing at it just makes every
+  # Forensic/Ops request wait out the 10s timeout. With it empty the
+  # dashboard falls back to the on-disk report.json files.
+  #
+  # To enable: install Docker Desktop, then
+  #   docker compose -f docker-compose.elk.yml up -d
+  #   curl http://localhost:9200/_cat/indices/honeypipe-*?v
+  # and set host back to 'http://localhost:9200'.
+  host: ''                         # empty string disables Forensic mode
+  request_timeout: 10              # seconds — kept short so a stuck ES doesn't
+                                    # block the dashboard request thread
+  index_prefix: 'honeypipe-'       # search restricts to <prefix>*
+  # Optional auth — uncomment ONE of:
+  # api_key: 'BASE64_ENCODED_KEY'
+  # username: 'elastic'
+  # password: 'changeme'
+  # Optional TLS — only when host starts with https://
+  # ca_certs: '/path/to/http_ca.crt'
+  # verify_certs: true
+
+
+# ─── SQLite index cutover (Phase E) ─────────────────────────────────
+#
+# The dashboard's operational tabs migrated from SQLite to ES indices
+# in Phases A–D. SQLite (output/index.sqlite) still receives writes on
+# every PCAP so legacy /api/jobs and /api/summary endpoints keep
+# working. Set disable_writes: true to skip the SQLite path entirely
+# and rely on ES alone — single-store architecture.
+#
+# When to enable:
+#   • You've verified Ops mode (the 🚀 button in the dashboard) covers
+#     every workflow you actually use.
+#   • Today's PCAP batch has fully populated ES with disable_writes
+#     still OFF (the safety net).
+#   • You're prepared to re-process from PCAP_data if you ever need
+#     to rebuild — the on-disk report.json files remain the source
+#     of truth.
+#
+# Default OFF until you opt in.
+index_db:
+  disable_writes: false

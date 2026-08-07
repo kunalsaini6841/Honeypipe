@@ -1,0 +1,49 @@
+{
+  "index_patterns": [
+    "honeypipe-zeek-conn-*",
+    "honeypipe-zeek-dns-*",
+    "honeypipe-zeek-http-*",
+    "honeypipe-zeek-ssl-*",
+    "honeypipe-zeek-files-*"
+  ],
+  "priority": 100,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "10s"
+    },
+    "mappings": {
+      "dynamic": "true",
+      "properties": {
+        "@timestamp":     { "type": "date" },
+        "uid":            { "type": "keyword" },
+        "src_ip":         { "type": "ip" },
+        "dest_ip":        { "type": "ip" },
+        "src_port":       { "type": "integer" },
+        "dest_port":      { "type": "integer" },
+        "proto":          { "type": "keyword" },
+        "service":        { "type": "keyword" },
+        "conn_state":     { "type": "keyword" },
+        "duration":       { "type": "float" },
+        "orig_bytes":     { "type": "long" },
+        "resp_bytes":     { "type": "long" },
+        "total_bytes":    { "type": "long" },
+        "zeek_log_type":  { "type": "keyword" },
+
+        "query":          { "type": "keyword", "fields": { "text": { "type": "text" } } },
+
+        "http_method":    { "type": "keyword" },
+        "http_host":      { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "http_uri":       { "type": "keyword", "fields": { "text": { "type": "text" } } },
+
+        "tls_version":    { "type": "keyword" },
+        "tls_cipher":     { "type": "keyword" },
+        "tls_sni":        { "type": "keyword", "fields": { "text": { "type": "text" } } },
+
+        "honeypipe_job":  { "type": "keyword" },
+        "honeypipe_day":  { "type": "keyword" }
+      }
+    }
+  }
+}

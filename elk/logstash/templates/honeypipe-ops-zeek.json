@@ -1,0 +1,80 @@
+{
+  "index_patterns": [
+    "honeypipe-ops-zeek-conn-*",
+    "honeypipe-ops-zeek-dns-*",
+    "honeypipe-ops-zeek-http-*",
+    "honeypipe-ops-zeek-ssl-*",
+    "honeypipe-ops-zeek-smtp-*",
+    "honeypipe-ops-zeek-files-*"
+  ],
+  "priority": 200,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "5s",
+      "index.lifecycle.name": "honeypipe-ops-30d"
+    },
+    "mappings": {
+      "dynamic": "true",
+      "properties": {
+        "@timestamp":     { "type": "date" },
+        "ts":             { "type": "date" },
+        "job_id":         { "type": "keyword" },
+        "pcap":           { "type": "keyword" },
+        "day":            { "type": "keyword" },
+        "log_type":       { "type": "keyword" },
+
+        "uid":            { "type": "keyword" },
+        "id.orig_h":      { "type": "ip" },
+        "id.resp_h":      { "type": "ip" },
+        "id.orig_p":      { "type": "integer" },
+        "id.resp_p":      { "type": "integer" },
+        "proto":          { "type": "keyword" },
+        "service":        { "type": "keyword" },
+        "conn_state":     { "type": "keyword" },
+        "duration":       { "type": "float" },
+        "orig_bytes":     { "type": "long" },
+        "resp_bytes":     { "type": "long" },
+
+        "host":           { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "uri":            { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "method":         { "type": "keyword" },
+        "user_agent":     { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "status_code":    { "type": "short" },
+        "referrer":       { "type": "keyword" },
+
+        "query":          { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "qtype_name":     { "type": "keyword" },
+        "answers":        { "type": "keyword" },
+
+        "subject":        { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "issuer":         { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "version":        { "type": "keyword" },
+        "cipher":         { "type": "keyword" },
+        "ja3":            { "type": "keyword" },
+        "ja3s":           { "type": "keyword" },
+        "server_name":    { "type": "keyword" },
+
+        "from":           { "type": "keyword" },
+        "to":             { "type": "keyword" },
+        "mailfrom":       { "type": "keyword" },
+        "rcptto":         { "type": "keyword" },
+
+        "filename":       { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "mime_type":      { "type": "keyword" },
+        "seen_bytes":     { "type": "long" },
+        "total_bytes":    { "type": "long" },
+        "md5":            { "type": "keyword" },
+        "sha1":           { "type": "keyword" },
+        "sha256":         { "type": "keyword" },
+        "tx_hosts":       { "type": "ip" },
+        "rx_hosts":       { "type": "ip" }
+      }
+    }
+  },
+  "_meta": {
+    "description": "HoneyPipe operational Zeek logs (conn/dns/http/ssl/smtp/files). `log_type` keyword field discriminates within queries (or use the index pattern directly). `dynamic: true` lets Zeek add new fields without a mapping change — they default to `text` which is fine for ad-hoc viewing.",
+    "owner": "honeypipe-ops"
+  }
+}

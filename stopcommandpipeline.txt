@@ -1,0 +1,27 @@
+Manual stop commands
+Easiest — Ctrl+C in the run_all.py terminal. Its signal handler cleanly terminates the API and any running batch. That's the intended way.
+
+If it's running in the background / another terminal, stop by name:
+
+
+# 1. Stop the supervisor (also kills the batch it spawned)
+pkill -TERM -f run_all.py
+
+# 2. Stop any running batch (in case it was started standalone)
+pkill -TERM -f main.py
+
+# 3. Stop the dashboard API on :5000
+pkill -TERM -f api.py
+Verify nothing is left:
+
+
+ps -eo pid,cmd | grep -E "run_all|main.py|api.py" | grep -v grep   # should print nothing
+ss -ltnp | grep :5000                                               # should be empty
+If a process won't die (rare — stuck on I/O), force it: find the PID with the ps line above, then kill -9 <PID>. For the API specifically, the PID owning the port is ss -ltnp | grep :5000.
+
+⚠️ One caveat about this stop
+I interrupted the 2026-05-30 batch mid-run (~260 of 516 PCAPs done). The folder output/live/2026-05-30/ now exists but is incomplete — and the skip-logic treats "folder exists = done," so a normal re-run would skip it. To finish 2026-05-30 properly, delete the partial output first so it reprocesses from scratch:
+
+
+rm -rf output/live/2026-05-30
+Then start run_all.py again (or drop the folder back) and it'll process the full day.

@@ -1,0 +1,35 @@
+{
+  "index_patterns": ["honeypipe-ops-urls-*"],
+  "priority": 200,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "5s",
+      "index.lifecycle.name": "honeypipe-ops-30d"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "@timestamp":   { "type": "date" },
+        "job_id":       { "type": "keyword" },
+        "pcap":         { "type": "keyword" },
+        "day":          { "type": "keyword" },
+        "url":          { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "host":         { "type": "keyword" },
+        "host_ip":      { "type": "ip" },
+        "source":       { "type": "keyword" },
+        "src_ip":       { "type": "ip" },
+        "dst_ip":       { "type": "ip" },
+        "method":       { "type": "keyword" },
+        "count":        { "type": "integer" },
+        "ts":           { "type": "date" },
+        "payload":      { "type": "text", "index": false }
+      }
+    }
+  },
+  "_meta": {
+    "description": "HoneyPipe operational URLs index. One doc per unique URL per job. `host_ip` is populated when the host is an IP literal (Mirai-style payload drops); otherwise `host` carries the domain.",
+    "owner": "honeypipe-ops"
+  }
+}

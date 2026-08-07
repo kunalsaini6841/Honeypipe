@@ -1,0 +1,95 @@
+# ════════════════════════════════════════════════════════════════════
+#  HoneyPipe v7 — Python dependencies
+# ════════════════════════════════════════════════════════════════════
+#  Install EVERY Python library in one shot (from the project root):
+#
+#      python3 -m venv venv
+#      ./venv/bin/pip install --upgrade pip
+#      ./venv/bin/pip install -r requirements.txt
+#
+#  Versions are pinned to the exact, known-good set this deployment runs
+#  on, so a fresh server gets an identical environment with no surprises.
+#  Tested on Python 3.10 (works on 3.10–3.12).
+#
+# ─────────────────────────────────────────────────────────────────────
+#  ⚠  NON-pip prerequisites — system tools/data that pip CANNOT install.
+#     Install these once on the new server (one-time, copy-paste):
+#
+#   • Suricata (IDS):
+#         sudo apt-get install -y suricata
+#
+#   • Zeek (network analysis) — Ubuntu via the OpenSUSE OBS repo:
+#         echo 'deb http://download.opensuse.org/repositories/security:/zeek/xUbuntu_22.04/ /' \
+#           | sudo tee /etc/apt/sources.list.d/security:zeek.list
+#         curl -fsSL https://download.opensuse.org/repositories/security:zeek/xUbuntu_22.04/Release.key \
+#           | gpg --dearmor | sudo tee /etc/apt/trusted.gpg.d/security_zeek.gpg >/dev/null
+#         sudo apt-get update && sudo apt-get install -y zeek-lts
+#       (config.yaml expects the binary at /opt/zeek/bin/zeek)
+#
+#   • Elasticsearch 8.x SERVER — powers the Operational/Forensic dashboard
+#     tabs. The `elasticsearch` pip client below only TALKS to it; it does
+#     not install the server. The pipeline still runs without ES (it falls
+#     back to on-disk reports). The client major MUST match the server (8↔8).
+#
+#   • MaxMind GeoLite2 databases (free, requires a MaxMind account):
+#         GeoLite2-City.mmdb   → Country / City columns on IP profiles
+#         GeoLite2-ASN.mmdb    → cloud / hosting-provider noise filter
+#     Drop both at the project root (or $HOME, or /usr/share/GeoIP/).
+# ════════════════════════════════════════════════════════════════════
+
+
+# ── Packet parsing ───────────────────────────────────────────────────
+scapy==2.7.0          # packet dissection
+dpkt==1.9.8           # fast IOC scan (~5.4× scapy, identical IOCs)
+
+# ── Ingestion ────────────────────────────────────────────────────────
+watchdog==6.0.0       # PCAP_data folder watcher
+
+# ── Config / numerics ────────────────────────────────────────────────
+PyYAML==6.0.3
+numpy==2.2.6
+
+# ── Domain validation ────────────────────────────────────────────────
+tldextract==5.3.1     # Public Suffix List validation of extracted domains
+
+# ── ML domain classifier (RUNTIME — required to load the model) ──────
+scikit-learn==1.7.2
+scipy==1.15.3         # used by analyzer/domain_classifier.py at runtime
+joblib==1.5.3
+# The shipped model (models/dns_xgboost_advanced_model_weighted.pkl) is an
+# XGBoost classifier. joblib/pickle pulls xgboost in during load even though
+# no .py imports it directly — without it the classifier FAILS to load. Keep
+# the major version close to the one that trained the pickle (3.x).
+xgboost==3.2.0
+
+# ── GeoIP (country / city / ASN for IP profiles) ─────────────────────
+geoip2==5.2.0
+maxminddb==3.1.1      # geoip2's reader backend (pinned to match)
+
+# ── Elasticsearch client (Operational / Forensic dashboards) ─────────
+# Major version MUST match the running ES server major (8.x ↔ 8.x).
+elasticsearch==8.19.3
+
+# ── API server ───────────────────────────────────────────────────────
+Flask==3.1.3
+flask-cors==6.0.2
+Werkzeug==3.1.8       # pinned to match Flask 3.x
+
+# ── HTTP + intel lookups (VirusTotal IP/file reputation) ─────────────
+requests==2.34.0
+
+# ── Excel (.xlsx) export of IP / threat tables (ips.py) ──────────────
+openpyxl>=3.1,<4
+
+
+# ════════════════════════════════════════════════════════════════════
+#  OPTIONAL — model RE-TRAINING / slide tooling ONLY (the pipeline and
+#  dashboard do NOT import these). Install separately only if needed:
+#
+#      ./venv/bin/pip install pandas optuna python-pptx
+#
+#    • pandas       — training feature frames (DNS_MODEL_TRANING/*)
+#    • optuna       — hyper-parameter search during retraining
+#    • python-pptx  — scripts/build_ppt*  architecture/flowchart slides
+#  (scipy, above, is already installed as a runtime dep and reused here.)
+# ════════════════════════════════════════════════════════════════════

@@ -1,0 +1,507 @@
+###############################################################
+#                                                             #
+#   HoneyPipe — Domain Classifier Training Guide              #
+#                                                             #
+###############################################################
+
+WHAT THIS DOES
+==============
+You have a CSV of 100 million domains, each labelled either
+"benign" or "suspicious". This folder trains four machine-
+learning models on that data so the HoneyPipe pipeline can
+later decide whether a new, unseen domain looks suspicious.
+
+The four models are trained INDEPENDENTLY:
+
+  1. Logistic Regression  — fast, simple baseline
+  2. Decision Tree        — easy to inspect, prunes well
+  3. Random Forest        — strong general-purpose default
+  4. XGBoost              — usually the best F1, slowest to train
+
+Each model produces its own .pkl + .json + .txt files inside
+the models/ folder. Nothing is shared, nothing collides — you
+can run any subset, in any order.
+
+
+-------------------------------------------------------------
+            QUICK START  (the only 5 commands you need)
+-------------------------------------------------------------
+
+  cd DNS_MODEL_TRANING
+  source venv/bin/activate          # or .\venv\Scripts\Activate.ps1 on Windows
+
+  # Step 1: extract features once  (slow, RAM-light)
+  python domain_features.py
+
+  # Step 2: train each model       (each is independent)
+  python train_logistic_regression.py
+  python train_decision_tree.py
+  python train_random_forest.py
+  python train_xgboost.py
+
+That's it. Defaults are pre-set so no flags are needed when
+the dataset lives at data/domains_dataset.csv.
+
+The rest of this file explains the why and how, plus what
+to do when things go wrong.
+
+
+###############################################################
+##  PART 1 — ONE-TIME SETUP                                  ##
+###############################################################
+
+
+SECTION 1.  REQUIREMENTS
+========================
+
+  Python      3.10 or newer
+  Free RAM    2 GB minimum during feature extraction
+              4 GB recommended overall
+              16 GB recommended if you train on the FULL feature
+              CSV without --sample
+  Free disk   ~25 GB
+                3.6 GB  source dataset
+                ~20 GB  feature_extracted.csv (after Step 1)
+                <1 GB   trained model files
+  CPU         Anything modern. Extraction is single-threaded;
+              RF and XGB use all your cores during training.
+  OS          Windows / macOS / Linux — same code on all three.
+
+
+SECTION 2.  FOLDER LAYOUT  (after setup)
+========================================
+
+    DNS_MODEL_TRANING/
+    |
+    |-- domain_features.py            <-- run this FIRST
+    |-- train_logistic_regression.py
+    |-- train_decision_tree.py
+    |-- train_random_forest.py
+    |-- train_xgboost.py
+    |-- HOW_TO_RUN.txt                <-- this file
+    |
+    |-- venv/                         (created in section 4)
+    |
+    |-- data/
+    |   |-- domains_dataset.csv       (3.6 GB — you copy this in)
+    |   |-- domains_dataset_meta.json (small)
+    |   |-- feature_extracted.csv     (created by Step 1; ~20 GB)
+    |   |-- feature_extracted.csv.meta.json
+    |
+    |-- models/                       (created on first training run)
+        |-- domain_logistic_regression.pkl
+        |-- domain_decision_tree.pkl
+        |-- domain_random_forest.pkl
+        |-- domain_xgboost.pkl
+        |-- training_report_<algo>.json   (one per model)
+        |-- training_report_<algo>.txt    (one per model)
+
+
+SECTION 3.  COPY THE FILES TO YOUR MACHINE
+==========================================
+
+  a)  Copy the entire DNS_MODEL_TRANING/ folder using git, zip,
+      USB drive, cloud storage — whatever works.
+
+  b)  The 3.6 GB dataset cannot fit in git. You have two
+      options for getting it onto the new machine:
+
+      Option A — copy data/domains_dataset.csv manually
+                 from the source machine.
+
+      Option B — regenerate it locally:
+                     python generate_domain_dataset.py
+                 (takes a while, produces the same schema.)
+
+
+SECTION 4.  CREATE A PYTHON ENVIRONMENT
+=======================================
+
+  Windows  (PowerShell):
+
+      cd DNS_MODEL_TRANING
+      python -m venv venv
+      .\venv\Scripts\Activate.ps1
+      python -m pip install --upgrade pip
+
+  macOS / Linux:
+
+      cd DNS_MODEL_TRANING
+      python3 -m venv venv
+      source venv/bin/activate
+      python -m pip install --upgrade pip
+
+
+SECTION 5.  INSTALL THE FOUR LIBRARIES NEEDED
+=============================================
+
+      pip install numpy pandas scikit-learn xgboost
+
+  Verify:
+
+      python -c "import numpy, pandas, sklearn, xgboost; print('ok')"
+
+  If you see "ok", you're set.
+
+  If `pip install xgboost` fails (typically on Windows):
+
+      pip install --upgrade pip wheel setuptools
+      pip install xgboost
+
+  On macOS, if XGBoost complains about libomp at runtime:
+
+      brew install libomp
+
+
+SECTION 6.  CONFIRM THE DATASET IS READABLE
+===========================================
+
+      python -c "import pandas as pd; print(pd.read_csv('data/domains_dataset.csv', nrows=5))"
+
+  You should see five rows with three columns:
+
+      domain, label, subtype
+
+
+###############################################################
+##  PART 2 — STEP 1: EXTRACT FEATURES (run this once)        ##
+###############################################################
+
+
+SECTION 7.  WHY EXTRACT FEATURES SEPARATELY?
+============================================
+
+A machine-learning model cannot read the string "google.com"
+directly — it needs numbers. domain_features.py turns each
+domain into 35 numbers (length, entropy, digit ratio, TLD
+risk tier, brand-keyword detection, etc.).
+
+This step is the slow part. It's pure-Python and takes 1-3
+hours on the full 100M-row dataset. You only need to do it
+ONCE — every model afterwards reads the cached output.
+
+
+SECTION 8.  RUN IT
+==================
+
+  Full 100M-row run  (the normal case):
+
+      python domain_features.py
+
+  This is equivalent to typing all the defaults out:
+
+      python domain_features.py \
+          --input data/domains_dataset.csv \
+          --out   data/feature_extracted.csv
+
+  Quick smoke check on a 200k sample (~30 seconds, ~50 MB):
+
+      python domain_features.py \
+          --sample 200000 \
+          --out    /tmp/test_features.csv
+
+
+SECTION 9.  WHAT YOU GET
+========================
+
+  data/feature_extracted.csv             ~18-20 GB
+                                         37 columns: domain + 35
+                                         features + label
+  data/feature_extracted.csv.meta.json   small sidecar with row
+                                         count and feature names
+
+Inspect it without opening the whole 20 GB file:
+
+  Linux / macOS:
+      head -1 data/feature_extracted.csv     # the column header
+      head -5 data/feature_extracted.csv     # first few rows
+      tail -5 data/feature_extracted.csv     # last few rows
+      wc -l   data/feature_extracted.csv     # 100000001 (100M + header)
+      cat     data/feature_extracted.csv.meta.json
+
+  Windows PowerShell:
+      Get-Content data\feature_extracted.csv -TotalCount 1
+      Get-Content data\feature_extracted.csv -TotalCount 5
+      Get-Content data\feature_extracted.csv -Tail 5
+      Get-Content data\feature_extracted.csv.meta.json
+
+DO NOT try to open the 20 GB file in Notepad / VS Code / Excel —
+they will freeze, and Excel silently truncates after 1 million
+rows. If you want a spreadsheet view, run a small sample:
+
+      python domain_features.py --sample 100000 --out data/feature_extracted_sample.csv
+
+
+###############################################################
+##  PART 3 — STEP 2: TRAIN MODELS                            ##
+###############################################################
+
+
+SECTION 10.  RUN THE MODELS
+===========================
+
+Once Step 1 has produced data/feature_extracted.csv, you can
+train each model with NO arguments. Each script reads the
+cached features by default.
+
+  ALWAYS smoke-test in --fast mode first  (each finishes in ~1 min):
+
+      python train_logistic_regression.py --fast
+      python train_decision_tree.py       --fast
+      python train_random_forest.py       --fast
+      python train_xgboost.py             --fast
+
+  Mid-size runs  (a few minutes each):
+
+      python train_logistic_regression.py --sample 1000000
+      python train_decision_tree.py       --sample 1000000
+      python train_random_forest.py       --sample 1000000
+      python train_xgboost.py             --sample 1000000
+
+  Full runs  (no flags — uses the entire feature CSV):
+
+      python train_logistic_regression.py
+      python train_decision_tree.py
+      python train_random_forest.py
+      python train_xgboost.py
+
+  Important:
+
+    - The four scripts are independent. Run any subset, in any
+      order, sequentially or in parallel.
+
+    - Random Forest and XGBoost both grab every CPU core via
+      n_jobs=-1. Don't run those two simultaneously on the
+      same machine — they'll fight for cores and both slow down.
+
+
+SECTION 11.  WHAT EACH MODEL RUN PRODUCES
+=========================================
+
+Each script writes exactly THREE files into models/:
+
+      models/domain_<algo>.pkl              the trained model
+      models/training_report_<algo>.json    metrics + best params
+      models/training_report_<algo>.txt     human-readable summary
+
+Where <algo> is one of:
+
+      logistic_regression
+      decision_tree
+      random_forest
+      xgboost
+
+After all four scripts finish, you'll have 12 files total:
+
+      domain_logistic_regression.pkl       training_report_logistic_regression.{json,txt}
+      domain_decision_tree.pkl             training_report_decision_tree.{json,txt}
+      domain_random_forest.pkl             training_report_random_forest.{json,txt}
+      domain_xgboost.pkl                   training_report_xgboost.{json,txt}
+
+Pickle structure (loadable by the HoneyPipe pipeline):
+
+      {
+          "model":         <sklearn or xgboost model>,
+          "threshold":     <float>,    tuned for ~95 % precision
+          "scaler":        <StandardScaler or None>,
+          "model_name":    <algo string>,
+          "feature_names": [list of 35 names],
+      }
+
+
+SECTION 12.  CLI FLAGS  (all four trainers accept these)
+========================================================
+
+  --features-csv FILE
+      Pre-extracted features from Step 1.
+      Default: data/feature_extracted.csv
+
+  --input FILE
+      Source domains CSV. Used only when --features-csv is
+      missing on disk (slow fallback path).
+      Default: data/domains_dataset.csv
+
+  --sample N
+      Limit to first N rows. Useful when you don't have RAM for
+      the full feature CSV during training.
+      Default: full dataset.
+
+  --cv K
+      Number of cross-validation folds.  Default: 5
+
+  --n-iter N
+      RandomizedSearchCV iterations (more = better tuning, slower).
+      Default: 20-30 depending on the model.
+
+  --fast
+      Quick test: sample=200k, n_iter=8-10, cv=3.
+      Use this on any new system before committing to a long run.
+
+  --out-dir DIR
+      Where the .pkl / .json / .txt files land.  Default: models
+
+
+###############################################################
+##  PART 4 — AFTER TRAINING                                  ##
+###############################################################
+
+
+SECTION 13.  COMPARE THE FOUR MODELS
+====================================
+
+  Linux / macOS:
+
+      for f in models/training_report_*.json; do
+        python -c "
+      import json
+      j=json.load(open('$f'))
+      m=j['metrics']
+      print(f\"{j['algo']:<22}  F1={m['f1']}  AUC={m['roc_auc']}  FPR={m['fpr']}\")
+      "
+      done
+
+  Windows PowerShell:
+
+      Get-ChildItem models\training_report_*.json | ForEach-Object {
+        $j = Get-Content $_ | ConvertFrom-Json
+        "{0,-22}  F1={1}  AUC={2}  FPR={3}" -f `
+            $j.algo, $j.metrics.f1, $j.metrics.roc_auc, $j.metrics.fpr
+      }
+
+What to look for:
+
+  F1     — overall accuracy on the suspicious class. Higher is better.
+  AUC    — ranking quality. Higher is better.
+  FPR    — false-positive rate (benign flagged as suspicious).
+           LOWER is better. Critical metric here, because every
+           false positive is noise in the analyst's queue.
+
+Typical winner: XGBoost has the highest F1, RF is close behind
+with simpler tuning, LR is the fastest baseline, DT is most
+interpretable.
+
+
+SECTION 14.  USE THE WINNING MODEL IN THE PIPELINE
+==================================================
+
+The HoneyPipe pipeline loads models/domain_rf.pkl by default.
+Two ways to swap a different model in:
+
+  Option A — Rename / copy the pickle  (zero code change):
+
+      Windows:   copy models\domain_xgboost.pkl  models\domain_rf.pkl
+      Linux:     cp   models/domain_xgboost.pkl  models/domain_rf.pkl
+
+  Option B — Point config.yaml at the new file:
+
+      Edit config.yaml in the project root:
+
+          ml:
+            model_path: models/domain_xgboost.pkl
+
+      Then restart the pipeline:  python run_all.py
+
+
+###############################################################
+##  PART 5 — VERIFICATION + TROUBLESHOOTING                  ##
+###############################################################
+
+
+SECTION 15.  END-TO-END SMOKE TEST  (~5 minutes)
+================================================
+
+Run this on any new system BEFORE committing to a long
+extraction. It exercises every code path with tiny data.
+
+      cd DNS_MODEL_TRANING
+      source venv/bin/activate              # or activate.ps1 on Windows
+
+      # 1. Quick feature extraction on 200k rows
+      python domain_features.py --sample 200000 \
+                                --out   /tmp/test_features.csv
+
+      # 2. Train each model in fast mode against that small CSV
+      python train_logistic_regression.py --features-csv /tmp/test_features.csv --fast
+      python train_decision_tree.py       --features-csv /tmp/test_features.csv --fast
+      python train_random_forest.py       --features-csv /tmp/test_features.csv --fast
+      python train_xgboost.py             --features-csv /tmp/test_features.csv --fast
+
+      # 3. Confirm artefacts
+      ls models/                            # Linux/Mac
+      dir models                            # Windows
+
+You should see twelve files: 4 .pkl + 4 .json + 4 .txt. If
+all four trainers complete and print metrics, the environment
+is ready for full-scale training.
+
+
+SECTION 16.  TROUBLESHOOTING
+============================
+
+  PROBLEM:  FileNotFoundError: data/domains_dataset.csv
+            (or data/feature_extracted.csv)
+  REASON :  You're not in the DNS_MODEL_TRANING/ folder.
+  FIX    :  cd DNS_MODEL_TRANING
+
+
+  PROBLEM:  ImportError: No module named 'domain_features'
+  REASON :  Same as above — every script must run from the
+            folder that contains domain_features.py.
+  FIX    :  cd DNS_MODEL_TRANING
+
+
+  PROBLEM:  Trainer prints:
+            "Cached features ... not found.
+             Falling back to on-the-fly extraction"
+  REASON :  Step 1 hasn't been run yet, so there's no
+            data/feature_extracted.csv to read.
+  FIX    :  Either
+              (a) Run `python domain_features.py` first; OR
+              (b) Accept the slow path — every trainer will
+                  re-extract features each run.
+
+
+  PROBLEM:  MemoryError during a FULL training run
+  REASON :  Your machine doesn't have enough RAM to hold the
+            entire feature matrix in memory.
+  FIX    :  Use --sample N to bound the in-RAM slice:
+              python train_random_forest.py --sample 5000000
+            (Step 1 itself is RAM-light — it never OOMs
+             even on 4 GB hosts.)
+
+
+  PROBLEM:  xgboost import fails on macOS:
+            "...libomp..."
+  FIX    :  brew install libomp
+            Then re-run.
+
+
+  PROBLEM:  pip install xgboost fails on Windows
+  FIX    :  pip install --upgrade pip wheel setuptools
+            pip install xgboost
+
+
+  PROBLEM:  Training appears frozen — no output for minutes
+  REASON :  Normal during RandomizedSearchCV. CV folds run
+            silently between log lines.
+  FIX    :  Wait. New output appears every minute or so.
+
+
+  PROBLEM:  Warning about NaN values in the feature matrix
+  REASON :  A few rows in the source CSV had a missing
+            domain or label.
+  FIX    :  Already handled — the loader silently drops them.
+            Safe to ignore.
+
+
+  PROBLEM:  feature_extracted.csv is much smaller than expected
+  REASON :  Source CSV had dropped rows (NaN domain or label).
+  FIX    :  Check the "n_rows" field in
+            data/feature_extracted.csv.meta.json — that's the
+            actual count of rows written. If it's much less
+            than 100M, inspect the source CSV.
+
+
+###############################################################
+#                       END OF RUNBOOK                        #
+###############################################################

@@ -1,0 +1,24 @@
+{
+  "policy": {
+    "_meta": {
+      "description": "30-day retention policy for HoneyPipe operational indices (honeypipe-ops-*). Indices are daily; ILM transitions them to delete 30 days after creation. Forensic indices (honeypipe-* without -ops-) are NOT affected by this policy.",
+      "owner": "honeypipe-ops"
+    },
+    "phases": {
+      "hot": {
+        "min_age": "0ms",
+        "actions": {
+          "set_priority": { "priority": 100 }
+        }
+      },
+      "delete": {
+        "min_age": "30d",
+        "actions": {
+          "delete": {
+            "delete_searchable_snapshot": true
+          }
+        }
+      }
+    }
+  }
+}

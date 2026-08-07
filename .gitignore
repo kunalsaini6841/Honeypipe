@@ -1,0 +1,136 @@
+# ── Python ───────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+*.egg
+
+# ── Virtual environments ─────────────────────────────────────
+venv/
+.venv/
+.venv-win/
+suricata.yaml.linux-bak
+env/
+
+# ── IDE / editor ─────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*.swn
+.claude/
+
+# ── OS cruft ─────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Secrets / local env ──────────────────────────────────────
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# ── Editor / tooling backups (never ship these) ──────────────
+*.bak
+*.bak-*
+*.orig
+*~
+*.v1-backup-*
+* - Copy*
+*(another copy)*
+
+# ── Models ───────────────────────────────────────────────────
+# Ignore every model by default, then re-include ONLY the one
+# config.yaml actually loads (ml.model_path, 23 MB — comfortably under
+# GitHub's 50 MB warning threshold). Shipping it keeps `git clone` →
+# `python main.py` working with no extra download step. The other three
+# .pkl files here are an unused variant, a dated backup, and the legacy
+# RandomForest — all dead weight.
+models/*.pkl
+models/*.joblib
+!models/dns_xgboost_advanced_model_weighted.pkl
+!models/.gitkeep
+
+# ── Pipeline output & runtime logs ───────────────────────────
+output/
+honeypipe_output/
+daily_reports/
+*.log
+_test_out/
+_test_logs/
+_verify_out*/
+_verify_logs*/
+_sur_test/
+
+# ── PCAP capture files (large, and may contain live malware) ─
+# Unanchored so this catches dated subfolders (PCAP_data/2026-08-08/…),
+# PCAP_uploads/, and the sample that used to sit in templates/ — the
+# old PCAP_data/*.pcap form only matched the top level.
+*.pcap
+*.pcapng
+*.cap
+PCAP_uploads/
+test_small.pcap
+# Upload bookkeeping written by the API — runtime state, and it records
+# the filenames of captures analysed on this host.
+PCAP_data/.uploads.json
+
+# ── GeoIP databases (registration-gated, per-host) ───────────
+*.mmdb
+
+# ── Suricata runtime artifacts ───────────────────────────────
+suricata/logs/
+suricata/cache/
+suricata/update/
+*.tar.gz
+*.hs
+
+# The ~50k-signature ET/Open ruleset: 59 MB, version-locked to a specific
+# Suricata major, and fully regenerable with
+#     suricata-update -o ./suricata/rules
+# The curated suricata/rules/local.rules IS tracked — that's the one this
+# project actually maintains.
+suricata/rules/suricata.rules
+
+# ── ML training data & old models (4.2 GB on disk, regenerable) ──
+# Training CORPORA are downloaded feeds (Tranco / PhishTank / URLhaus /
+# Umbrella), not source. The training SCRIPTS stay tracked.
+DNS_MODEL_TRANING/data/
+DNS_MODEL_TRANING/data_v2/
+DNS_MODEL_TRANING/data_v3/
+DNS_MODEL_TRANING/models/
+data_v2/
+*.parquet
+*.duckdb
+
+# ── Stray copies of the project tree ─────────────────────────
+# Artifact of a Windows path being used verbatim as a directory name.
+C__/
+
+# ── Vendored cloud-IP-range feed (upstream repo, kept in-tree) ────
+# analyzer/cloud_ip_filter.py reads exactly one file from this vendored
+# tree: data/providers/all.csv. The per-provider JSON dumps are the same
+# data in another shape — ~17 MB of duplication. Keep the CSVs, drop the
+# JSON. Refresh the feed from upstream, don't hand-edit it.
+public-cloud-provider-ip-ranges/data/providers/*.json
+public-cloud-provider-ip-ranges/data/db/
+
+# ── Installer binaries accidentally dropped into repo ────────
+*.msi
+*.exe
+*.dmg
+*.deb
+*.rpm
+
+# ── Jupyter / data science leftovers ─────────────────────────
+.ipynb_checkpoints/
+
+# ── Tooling caches ───────────────────────────────────────────
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/

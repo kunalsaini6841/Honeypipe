@@ -1,0 +1,39 @@
+{
+  "index_patterns": ["honeypipe-ips-*"],
+  "priority": 100,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0
+    },
+    "mappings": {
+      "dynamic": "true",
+      "properties": {
+        "@timestamp":         { "type": "date" },
+        "ip":                 { "type": "ip" },
+        "country":            { "type": "keyword" },
+        "country_code":       { "type": "keyword" },
+        "city":               { "type": "keyword" },
+        "asn":                { "type": "keyword" },
+        "org":                { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "behaviour_class":    { "type": "keyword" },
+        "risk_score":         { "type": "short" },
+        "direction":          { "type": "keyword" },
+        "connection_count":   { "type": "long" },
+        "bytes_sent":         { "type": "long" },
+        "bytes_recv":         { "type": "long" },
+        "total_bytes":        { "type": "long" },
+        "alert_count":        { "type": "long" },
+        "protocols":          { "type": "keyword" },
+        "services":           { "type": "keyword" },
+        "ports_targeted":     { "type": "integer" },
+        "first_seen":         { "type": "date" },
+        "last_seen":          { "type": "date" },
+        "cloud_provider":     { "type": "keyword" },
+        "cloud_cidr":         { "type": "keyword" },
+        "honeypipe_job":      { "type": "keyword" },
+        "honeypipe_day":      { "type": "keyword" }
+      }
+    }
+  }
+}

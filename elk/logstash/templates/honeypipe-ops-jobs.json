@@ -1,0 +1,45 @@
+{
+  "index_patterns": ["honeypipe-ops-jobs-*"],
+  "priority": 200,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "5s",
+      "index.lifecycle.name": "honeypipe-ops-30d"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "@timestamp":          { "type": "date" },
+        "job_id":              { "type": "keyword" },
+        "pcap":                { "type": "keyword", "fields": { "text": { "type": "text" } } },
+        "pcap_size_b":         { "type": "long" },
+        "completed_at":        { "type": "date" },
+        "day":                 { "type": "keyword" },
+        "source":              { "type": "keyword" },
+        "case_type":           { "type": "keyword" },
+        "parent_case":         { "type": "keyword" },
+        "pcap_count":          { "type": "integer" },
+        "suricata_events":     { "type": "long" },
+        "suricata_alerts":     { "type": "long" },
+        "severity_1":          { "type": "integer" },
+        "severity_2":          { "type": "integer" },
+        "severity_3":          { "type": "integer" },
+        "total_ips":           { "type": "long" },
+        "high_risk_ips":       { "type": "long" },
+        "suspicious_ips":      { "type": "long" },
+        "total_domains":       { "type": "long" },
+        "suspicious_domains":  { "type": "long" },
+        "malicious_domains":   { "type": "long" },
+        "urls_extracted":      { "type": "long" },
+        "base64_blobs":        { "type": "long" },
+        "url_encoded_hits":    { "type": "long" }
+      }
+    }
+  },
+  "_meta": {
+    "description": "HoneyPipe operational jobs index. One doc per PCAP — the dashboard's case-folder + summary views read from here, scoped by @timestamp date range.",
+    "owner": "honeypipe-ops"
+  }
+}

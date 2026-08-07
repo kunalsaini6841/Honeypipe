@@ -1,0 +1,19 @@
+# Logstash daemon config — kept deliberately small. Per-pipeline
+# settings (workers, batch size, queue type) live in pipelines.yml.
+#
+# NOTE: every setting that needs a non-default value MUST live in this
+# file. Passing the equivalent env vars (PIPELINE_WORKERS,
+# XPACK_MONITORING_ENABLED, etc.) makes Logstash try to rewrite
+# logstash.yml at startup, which fails with "read-only file system"
+# because we bind-mount the file :ro from the host.
+http.host: "0.0.0.0"
+http.port: 9600
+log.level: info
+# Pipeline worker thread count. pipelines.yml overrides per-pipeline.
+pipeline.workers: 2
+# Disable xpack monitoring (we run no monitoring cluster).
+xpack.monitoring.enabled: false
+# Auto-reload pipeline configs when files in /usr/share/logstash/pipeline/
+# change. Useful during development — no container restart needed.
+config.reload.automatic: true
+config.reload.interval: 10s
