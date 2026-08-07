@@ -43,7 +43,7 @@ Usage
 Schedule (cron)
 ───────────────
   # Nightly retrain at 03:30 — only swaps if accuracy actually improved
-  30 3 * * *  /home/adar/Desktop/project_honeypot-v7/scripts/retrain_domain_model.py --swap --min-feedback 20
+  30 3 * * *  /opt/honeypipe/scripts/retrain_domain_model.py --swap --min-feedback 20
 """
 from __future__ import annotations
 

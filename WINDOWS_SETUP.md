@@ -18,11 +18,11 @@ Dashboard: <http://localhost:5000>
 
 | Thing | Linux sensor | This machine | Why |
 |---|---|---|---|
-| virtualenv | `venv/` | `.venv-win/` | The committed `venv/` is a **Linux** venv (`bin/`, `lib64/`, built from `/home/adar/.pyenv`). It has no `Scripts\python.exe` and cannot run on Windows. |
+| virtualenv | `venv/` | `.venv-win/` | The original `venv/` was a **Linux** venv (`bin/`, `lib64/`, built under pyenv). It has no `Scripts\python.exe` and cannot run on Windows. It is gitignored, so a fresh clone won't have it either — build `.venv-win` per the steps below. |
 | Suricata | `suricata` on PATH | `C:\Program Files\Suricata\suricata.exe` | The Windows installer does not add itself to PATH, so a bare `suricata` never resolves. |
 | Zeek | `/opt/zeek/bin/zeek` | **disabled** | Zeek ships no native Windows build. The documented workaround is WSL, and `wsl -l -v` on this host reports *no installed distributions*. |
 | Elasticsearch | `http://localhost:9200` | **disabled** (`host: ''`) | No Docker installed, so nothing listens on :9200. Pointing at a dead host makes every Forensic/Ops request burn the full 10s timeout. |
-| `suricata.yaml` paths | `/home/adar/Desktop/project_honeypot-v7/...` | **relative** (`./suricata/rules`, …) | Six absolute paths (log dir, mpm cache, rule path, classification / reference / threshold configs) pointed at a machine that isn't this one. They're now relative, which Suricata resolves against its working directory — the runner always spawns it from the project root, so this works on any host and on both platforms. Original saved as `suricata.yaml.linux-bak` (untracked). |
+| `suricata.yaml` paths | absolute, developer-specific | **relative** (`./suricata/rules`, …) | Six absolute paths (log dir, mpm cache, rule path, classification / reference / threshold configs) pointed at a machine that isn't this one. They're now relative, which Suricata resolves against its working directory — the runner always spawns it from the project root, so this works on any host and on both platforms. Original saved as `suricata.yaml.linux-bak` (untracked). |
 
 Everything else runs unchanged.
 

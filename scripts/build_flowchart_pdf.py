@@ -7,6 +7,10 @@ Output: ./HoneyPipe_v7_Pipeline_Flowchart.pdf
 import subprocess
 from pathlib import Path
 
+# scripts/ lives one level below the project root — resolve outputs
+# relative to it so this works from any checkout.
+_PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
 from pptx import Presentation
 from pptx.util import Inches, Pt, Emu
 from pptx.dml.color import RGBColor
@@ -295,7 +299,7 @@ def main():
                  "Read path: dashboard queries ES; on ES failure, transparently falls back to disk.",
                  10, TEXT_LO, False, False)], center=True)
 
-    pptx_path = Path("/home/adar/Desktop/project_honeypot-v7/HoneyPipe_v7_Pipeline_Flowchart.pptx")
+    pptx_path = _PROJECT_ROOT / "HoneyPipe_v7_Pipeline_Flowchart.pptx"
     prs.save(pptx_path)
     print("WROTE", pptx_path)
 

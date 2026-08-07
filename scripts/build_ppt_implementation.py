@@ -7,6 +7,8 @@ forensic search, historical PCAP review.
 
 Outputs: ./HoneyPipe_v7_Implementation.pptx
 """
+from pathlib import Path
+
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
@@ -588,7 +590,8 @@ def main():
     slide7(prs)
     slide8(prs)
 
-    out = "/home/adar/Desktop/project_honeypot-v7/HoneyPipe_v7_Implementation.pptx"
+    # scripts/ lives one level below the project root.
+    out = Path(__file__).resolve().parents[1] / "HoneyPipe_v7_Implementation.pptx"
     prs.save(out)
     print("WROTE", out)
 

@@ -95,7 +95,7 @@ This is a **classic distribution-shift failure**. The model isn't *wrong* — it
 ### Option A — Roll back to v1, accept its known problems
 
 ```bash
-cd /home/adar/Desktop/project_honeypot-v7
+cd /opt/honeypipe
 cp models/dns_xgboost_advanced_model_weighted.pkl.v1-backup-20260603-164645 \
    models/dns_xgboost_advanced_model_weighted.pkl
 pkill -f "venv.*main.py"

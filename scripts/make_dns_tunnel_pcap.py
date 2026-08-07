@@ -6,9 +6,13 @@ DNS_TUNNELING.
 """
 from __future__ import annotations
 import random, string, struct
+from pathlib import Path
+
 from scapy.all import Ether, IP, UDP, DNS, DNSQR, wrpcap
 
-OUT     = "/home/adar/Desktop/project_honeypot-v7/PCAP_data/0_dns_tunnel_20260602.pcap"
+# scripts/ lives one level below the project root.
+OUT     = (Path(__file__).resolve().parents[1]
+           / "PCAP_data" / "0_dns_tunnel_20260602.pcap")
 CLIENT  = "192.168.42.10"
 RESOLVR = "192.168.42.1"
 ZONE    = "tunnel.test"

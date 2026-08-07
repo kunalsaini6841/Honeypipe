@@ -3,6 +3,8 @@
 
 Outputs: ./HoneyPipe_v7_Overview.pptx
 """
+from pathlib import Path
+
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
@@ -573,7 +575,8 @@ def main():
     slide_7_limitations(prs)
     slide_8_roadmap(prs)
 
-    out = "/home/adar/Desktop/project_honeypot-v7/HoneyPipe_v7_Overview.pptx"
+    # scripts/ lives one level below the project root.
+    out = Path(__file__).resolve().parents[1] / "HoneyPipe_v7_Overview.pptx"
     prs.save(out)
     print("WROTE", out)
 

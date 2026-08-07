@@ -9,9 +9,13 @@ without touching real malware.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from scapy.all import Ether, IP, TCP, Raw, wrpcap
 
-OUT = "/home/adar/Desktop/project_honeypot-v7/PCAP_data/eicar_test_20260602.pcap"
+# scripts/ lives one level below the project root.
+OUT = (Path(__file__).resolve().parents[1]
+       / "PCAP_data" / "eicar_test_20260602.pcap")
 
 CLIENT = "192.168.42.10"
 SERVER = "203.0.113.50"

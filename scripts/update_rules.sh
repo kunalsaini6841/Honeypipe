@@ -32,13 +32,13 @@
 #
 # Schedule (pick one)
 #   # ── cron (user crontab -e) ──
-#   17 4 * * *  /home/adar/Desktop/project_honeypot-v7/scripts/update_rules.sh --quiet
+#   17 4 * * *  /opt/honeypipe/scripts/update_rules.sh --quiet
 #
 #   # ── systemd (drop two files into ~/.config/systemd/user/) ──
 #   # honeypipe-rules.service:
 #   #   [Unit] Description=HoneyPipe Suricata rules refresh
 #   #   [Service] Type=oneshot
-#   #     ExecStart=/home/adar/Desktop/project_honeypot-v7/scripts/update_rules.sh --quiet
+#   #     ExecStart=/opt/honeypipe/scripts/update_rules.sh --quiet
 #   # honeypipe-rules.timer:
 #   #   [Unit] Description=Daily Suricata rules refresh
 #   #   [Timer] OnCalendar=*-*-* 04:17:00

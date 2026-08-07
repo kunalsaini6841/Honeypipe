@@ -75,7 +75,7 @@ The watcher is actively processing the existing PCAP backlog with the new classi
 ## Compare v1 vs v2 on real domains yourself
 
 ```bash
-cd /home/adar/Desktop/project_honeypot-v7
+cd /opt/honeypipe
 ./venv/bin/python3 -c "
 import logging
 logging.basicConfig(level=logging.WARNING)
@@ -93,7 +93,7 @@ for d in ['google.com', 'github.com', 'paypal-secure-update.com',
 ## If something looks off — one-command rollback
 
 ```bash
-cd /home/adar/Desktop/project_honeypot-v7
+cd /opt/honeypipe
 
 # Restore v1
 cp models/dns_xgboost_advanced_model_weighted.pkl.v1-backup-20260603-164645 \
@@ -115,7 +115,7 @@ The `analyzer/domain_classifier.py` patch is backward-compatible — it just see
 The model we shipped used Optuna's trial-4 best params after only 12 trials (we killed the 100-trial run for speed). If you want to push F1 toward 0.96+:
 
 ```bash
-cd /home/adar/Desktop/project_honeypot-v7/DNS_MODEL_TRANING
+cd /opt/honeypipe/DNS_MODEL_TRANING
 # Run overnight — 100 full Optuna trials + ensemble (NO CatBoost — it OOMs).
 # Edit the script first to remove the train_cat / CatBoost block.
 nohup ../venv/bin/python3 train_v2_colab.py --n-optuna 100 > /tmp/v2_full.log 2>&1 &
